@@ -1,0 +1,5 @@
+{
+  "port": 8091,
+  "hubs": ["https://hub.example.com"],
+  "printers": { "1": "REPLACE WITH THE WINDOWS PRINTER NAME" }
+}

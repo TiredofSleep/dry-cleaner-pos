@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f5fa8">
+<title>[[NAME]] POS</title>
+<link rel="icon" type="image/jpeg" href="/dcpos-mark.jpg">
+<link rel="apple-touch-icon" href="dcpos-icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><img src="/dcpos-mark.jpg" alt="" class="brand-mark">[[NAME]]</div>
+  <nav id="tabs" aria-label="Screens"></nav>
+  <div id="sync" class="sync" aria-live="polite"></div>
+  <span id="whoBox" class="who hdr-clock"></span>
+  <div id="who" class="who"></div>
+  <button id="langBtn" type="button" class="plain lang" onclick="homeToggleLang()" title="Switch this device's language">🌐 Español</button>
+</header>
+<main id="main"><p class="muted">Starting…</p></main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="qrcode.js"></script>
+<script src="v2.bundle.js"></script>
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('the offline copy is not available: ' + e.message); });</script>
+</body>
+</html>

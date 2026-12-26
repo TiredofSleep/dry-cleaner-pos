@@ -1,0 +1,6 @@
+data/
+*.env
+*.enc
+*.token
+node_modules/
+.dcpos-export

@@ -1,0 +1,16 @@
+{
+  "name": "[[json:NAME]] POS",
+  "short_name": "[[json:SHORT]] POS",
+  "description": "[[json:FULL_NAME]] — point of sale, assembly, racking, pickups, and the delivery route.",
+  "id": "/station/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1e5fa6",
+  "theme_color": "#1f5fa8",
+  "icons": [
+    { "src": "dcpos-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "dcpos-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

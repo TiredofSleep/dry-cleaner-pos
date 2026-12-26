@@ -1,0 +1,120 @@
+# Setting up a shop
+
+Written for a Claude to follow with the shop's owner. A person who knows a little about servers can follow it too.
+
+**Rules for the helper.** Ask the owner for what only they know. Never type, print or repeat a PIN, a password, a card number or a key; the owner enters those. Do one step, check it, then the next. If a check fails, stop and fix that first.
+
+## 1. Look at it on this computer
+
+```
+node setup/try.js
+```
+
+Open the address it prints, name the tablet `Counter1` and tap **Enroll on this test hub**. Let the owner fill in the first day and click around with a made-up customer. Press Ctrl+C when done.
+
+## 2. Make it their shop
+
+Open `core/shop.js`. Ask the owner for each line and change it: the name, the stores and their phones, the weekdays each store is closed, the days clothes are pressed, the time zone, the state, the web addresses, and the "Your rights" words for staff (check them against the state's labor department).
+
+- The first store is number 1. It is the plant, or the only store.
+- `HUB_URL` and `CUSTOMER_URL` are the address from step 3, like `https://hub.yourshop.com`.
+- **Your own money rules** are lines there too: whether cash is rounded to the nickel, what a drawer starts with, holiday pay, unused vacation, the credit for a review. Holiday pay and the vacation payout start turned off. Have the owner decide each with their accountant.
+- A picture for tickets: put a `.jpg` or `.png` in `station/` and name it in `LOGO`.
+- The icon on the tablets: replace `station/dcpos-icon-192.png`, `station/dcpos-icon-512.png` and `hub/public/dcpos-mark.jpg` with pictures of the same size.
+
+Then run the check. Everything must pass:
+
+```
+node tools/bundle.js
+node tools/check.js
+```
+
+## 3. A server and an address
+
+The owner signs up and pays for both.
+
+1. A small **Ubuntu 24.04** server with at least 1 GB of memory, used for nothing else. Sign in with a key, not a password.
+2. A web address for it, like `hub.yourshop.com`: an A record that points at the server's IP address.
+
+Copy this folder to the server (for example to `/root/dry-cleaner-pos`). Then, on the server:
+
+```
+cd /root/dry-cleaner-pos
+bash setup/server.sh hub.yourshop.com
+```
+
+It installs Node and Caddy, makes the shop's keys, starts the hub and gives it an https address. The last lines say whether that address answers. Run it again after fixing what it names; it keeps the keys and the records.
+
+**The keys are in `/opt/dcpos/dcpos.env`.** Have the owner copy that file to a safe place that is not this server, now. Without `DCPOS_V2_BACKUP_KEY` no backup can be opened.
+
+## 4. The first tablet
+
+On the server:
+
+```
+/opt/dcpos/node/bin/node /opt/dcpos/app/setup/setup-code.js
+```
+
+On the tablet, open `https://hub.yourshop.com/station/` in Chrome, give the tablet a name (like `Counter1`; a name with `Assembly` in it sees every store's work), and type the code. The first-day screen opens: the owner types their name, a PIN, the sales tax and the price list (one item a line: `Shirt, Laundered Shirts, 3.50`).
+
+Then in **Admin**: the staff and their PINs, opening hours, the price book. Every other tablet: **Admin → Devices → Set up a phone** makes its code.
+
+## 5. Paper
+
+Without anything more, tickets print through Chrome's print box. For printing with no box, and for two printers on one computer, set up the print helper: [setup/PRINTING.md](setup/PRINTING.md).
+
+## 6. Backups, before the first real ticket
+
+The hub writes one encrypted copy of its records to `/opt/dcpos/data/offsite/` about once an hour, and each garment photo once to the `photos` folder in it. **They must also leave the server.** From a computer at the shop, every night:
+
+```
+scp root@hub.yourshop.com:/opt/dcpos/data/offsite/dcpos-hub.enc dcpos-hub-DATE.enc
+scp -r root@hub.yourshop.com:/opt/dcpos/data/offsite/photos .
+```
+
+Set this up as a scheduled task that keeps at least 30 days of the first file and every photo. **Not in the copy:** files put on the message board and on the Signs and forms shelf. Keep the originals of those.
+
+Prove it once: on any computer with this code and `DCPOS_V2_BACKUP_KEY` set in the environment,
+
+```
+node hub/restore.js --check dcpos-hub-DATE.enc
+```
+
+**To rebuild a lost shop:** do step 3 on a new server, then put the `dcpos.env` you kept in a safe place back over the new `/opt/dcpos/dcpos.env` (only the old key opens the copy). Copy the newest `.enc` file and the photos to `/root/copy`, and on the server, as root:
+
+```
+systemctl stop dcpos-hub
+mv /opt/dcpos/data /opt/dcpos/data-old
+cd /opt/dcpos/app
+set -a; . /opt/dcpos/dcpos.env; set +a
+/opt/dcpos/node/bin/node hub/restore.js --from /root/copy/dcpos-hub-DATE.enc --to /opt/dcpos/data --photos /root/copy/photos
+chown -R dcpos:dcpos /opt/dcpos/data
+systemctl start dcpos-hub
+```
+
+The restore says how many records it put back. The tablets get back in by themselves when the address is the same.
+
+## 7. A practice day
+
+Before customers: make one ticket of each kind the shop takes, detail it, rack it, open the drawer, take cash, a check and a card for a dollar, refund one, close the drawer, and look at the day's report and the sales tax. Every number must match what the owner works out by hand. Void the practice tickets.
+
+## 8. Later, one at a time
+
+Each is off until its line in `/opt/dcpos/dcpos.env` says `on`. After a change: `systemctl restart dcpos-hub`. The hub says at its start what is missing (`journalctl -u dcpos-hub -n 30`).
+
+| What | Lines | Needs |
+|---|---|---|
+| Texts | `DCPOS_V2_SMS=on`, `DCPOS_V2_TWILIO_SID`, `DCPOS_V2_TWILIO_TOKEN`, `DCPOS_V2_TWILIO_FROM` | A Twilio account and a registered number. At Twilio, set the number's "A message comes in" to `https://hub.yourshop.com/api/sms/inbound` (HTTP POST). Without it no reply, and no STOP, ever reaches the shop |
+| The page where customers look up their order (`/track.html`), and pickup requests and reviews from the shop's web site | `DCPOS_V2_PUBLIC_FORMS=on` | For the requests, a web site that sends them. With `PUBLIC_BOOKS: true` in `core/shop.js` this also shows the month's sales to anyone; it starts false |
+| E-mail | `DCPOS_V2_EMAIL=on`, `DCPOS_SMTP_HOST`, `DCPOS_SMTP_PORT`, `DCPOS_SMTP_USER`, `DCPOS_SMTP_PASS`, `DCPOS_SMTP_FROM`, `DCPOS_SMTP_BCC` (the owner's own address, for alarms) | A mailbox |
+| The hub's daily work (reminders, statements, month end) | `DCPOS_V2_AUTOMATION=on` | E-mail on |
+| A card reader the hub runs itself | `CARDS: 'reader'` in `core/shop.js`, `DCPOS_V2_CARDS=on`, `DCPOS_CARDPOINTE_SITE`, `_MID`, `_USER`, `_PASS`, **`DCPOS_CARDPOINTE_ENV=prod`**, and the reader's own **`DCPOS_CPTERM_HOST`** (its live address), `DCPOS_CPTERM_MID`, `_AUTHKEY`, `_HSN` | A CardPointe merchant account. Without the two in bold it talks to the card company's test side, where an approval moves no money; the hub says so when it starts |
+| QuickBooks (the hub only reads it) | `DCPOS_QBO_CLIENT_ID`, `DCPOS_QBO_CLIENT_SECRET`, `DCPOS_QBO_REDIRECT` | An app of your own at Intuit's developer site |
+
+`ADDRESS_LOOKUP: true` in `core/shop.js` suggests street addresses as they are typed. It sends what is typed to OpenStreetMap's public server, so it starts false: read their usage policy first.
+
+Turn texts on only after the ready-text words read right on a test phone.
+
+## Changing the code later
+
+Change it in the folder you edit, never in `/opt/dcpos/app`. Then `node tools/bundle.js`, `node tools/check.js`, and `bash setup/server.sh hub.yourshop.com` again, after closing time. If the new code does not start, the script puts the old code back.

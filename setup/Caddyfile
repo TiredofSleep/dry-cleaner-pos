@@ -1,0 +1,13 @@
+# dry-cleaner-pos: the hub's https address. Caddy gets the certificate by itself, once the name points at this server.
+@NAME@ {
+	@front path /
+	redir @front /station/ 302
+	request_body {
+		max_size 8MiB
+	}
+	# while the hub restarts, hold each request for up to 15 seconds instead of failing it
+	reverse_proxy 127.0.0.1:8790 {
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
+}

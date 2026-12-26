@@ -1,0 +1,84 @@
+# Runs the copy's own check on every change, then the whole server setup on a clean Ubuntu machine, twice, and proves that a hub that
+# does not start is put back. Nothing here reaches a real shop: no secret is given to it.
+name: check
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  copy:
+    strategy:
+      matrix: { os: [ubuntu-24.04, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node tools/bundle.js
+      - run: node tools/check.js
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults: { run: { shell: 'bash -ex {0}' } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: refuses a shop file that names another address
+        run: |
+          if sudo bash setup/server.sh hub.maple.test; then echo "it did not refuse"; exit 1; fi
+          test ! -e /opt/dcpos/app
+      - name: set up the server
+        run: |
+          sed -i "s#https://hub.example.com#https://hub.maple.test#g" core/shop.js
+          sudo bash setup/server.sh hub.maple.test | tee said.txt; grep -q "THE HUB RUNS" said.txt   # a made-up name: no certificate, and the script says so
+      - name: what it left behind
+        run: |
+          curl -fsS http://127.0.0.1:8790/v2/health/live
+          curl -fsS http://127.0.0.1:8790/station/ | grep -q "Maple"
+          test "$(systemctl show -p User --value dcpos-hub)" = dcpos
+          test "$(ps -o user= -p "$(systemctl show -p MainPID --value dcpos-hub)" | tr -d ' ')" = dcpos
+          test "$(sudo stat -c '%a %U' /opt/dcpos/dcpos.env)" = "600 root"
+          test "$(sudo stat -c '%a %U' /opt/dcpos/data)" = "700 dcpos"
+          test "$(sudo stat -c '%a %U' /opt/dcpos)" = "755 root"
+          test -z "$(sudo find /opt/dcpos/app /opt/dcpos/node ! -type l \( -perm /022 -o ! -user root \) | head -3)"   # nobody but root can change the code
+          systemctl is-active caddy
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: hub.maple.test' http://127.0.0.1/station/)" = 308
+          if curl -s -m 3 "http://$(hostname -I | cut -d' ' -f1):8790/v2/health/live"; then echo "the hub answers from outside without https"; exit 1; fi
+      - name: a setup code, and the first tablet
+        run: |
+          sudo /opt/dcpos/node/bin/node /opt/dcpos/app/setup/setup-code.js | tee code.txt
+          C="$(sed -n 's/^SETUP CODE: \([A-Z0-9]*\) .*/\1/p' code.txt)"; test -n "$C"
+          curl -fsS -X POST -H 'content-type: application/json' -d "{\"code\":\"$C\",\"device\":\"Counter1\",\"station\":\"Counter1\"}" http://127.0.0.1:8790/v2/setup-claim | tee claim.json | grep -q '"token"'
+          cat > day.js <<'EOF'
+          const d = require('./core/firstday'), s = require('./core/staff'), f = { name: 'Olive Owner', pin: '864209', pin2: '864209', tax1: '8.25', prices: 'Shirt, Laundered Shirts, 3.50' };
+          const token = JSON.parse(require('fs').readFileSync('claim.json', 'utf8')).token, facts = d.dayPlan(function (n) { return f[n]; }).facts(s.pinRecordSync('864209', '00112233445566778899aabbccddeeff'));
+          const ask = function (u, b) { return fetch('http://127.0.0.1:8790' + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(function (r) { return r.json(); }); };
+          (async function () { if (process.argv[2] === 'open') { const j = await ask('/v2/first-day', { token: token, facts: facts }); console.log(j); if (!j.ok) process.exit(1); }
+            const st = await ask('/v2/status', { token: token }); console.log('tablet known: ' + st.ok + ' · new shop: ' + !!st.newShop + ' · records: ' + st.head); process.exit(st.ok && !st.newShop && st.head >= 4 ? 0 : 1); })();
+          EOF
+          node day.js open
+          sudo /opt/dcpos/node/bin/node /opt/dcpos/app/setup/setup-code.js | grep -q "SETUP CODE"
+      - name: a second run keeps the keys and the records
+        run: |
+          K="$(sudo sha256sum /opt/dcpos/dcpos.env)"; E="$(curl -fsS http://127.0.0.1:8790/v2/health/live | sha256sum)"
+          I="$(sudo ls -i /opt/dcpos/data/hub.db)"
+          sudo bash setup/server.sh hub.maple.test
+          test "$(sudo sha256sum /opt/dcpos/dcpos.env)" = "$K"; test "$(sudo ls -i /opt/dcpos/data/hub.db)" = "$I"
+          curl -fsS http://127.0.0.1:8790/v2/health/live
+      - name: code that fails its own check changes nothing
+        run: |
+          cp core/quick.js /tmp/quick.js; echo 'this is not code (' >> core/quick.js
+          if sudo bash setup/server.sh hub.maple.test; then echo "it went in"; exit 1; fi
+          cp /tmp/quick.js core/quick.js; curl -fsS http://127.0.0.1:8790/v2/health/live; test ! -e /opt/dcpos/app.new
+      - name: a hub that does not start is put back
+        run: |
+          cp hub/server.js /tmp/server.js; sed -i '0,/^if (require.main === module)/s//if (require.main === module) process.exit(3);\nif (require.main === module)/' hub/server.js; ! cmp -s hub/server.js /tmp/server.js
+          if sudo bash setup/server.sh hub.maple.test; then echo "it went in"; exit 1; fi
+          cp /tmp/server.js hub/server.js; curl -fsS http://127.0.0.1:8790/v2/health/live
+      - name: the backup opens, and a lost shop comes back from it (SETUP.md, step 6)
+        run: |
+          for i in $(seq 1 75); do sudo test -s /opt/dcpos/data/offsite/dcpos-hub.enc && break; sleep 10; done
+          sudo mkdir -p /root/copy/photos; sudo cp /opt/dcpos/data/offsite/dcpos-hub.enc /root/copy/
+          sudo bash -c 'set -e; systemctl stop dcpos-hub; mv /opt/dcpos/data /opt/dcpos/data-old; cd /opt/dcpos/app; set -a; . /opt/dcpos/dcpos.env; set +a; /opt/dcpos/node/bin/node hub/restore.js --check /root/copy/dcpos-hub.enc; /opt/dcpos/node/bin/node hub/restore.js --from /root/copy/dcpos-hub.enc --to /opt/dcpos/data --photos /root/copy/photos; chown -R dcpos:dcpos /opt/dcpos/data; systemctl start dcpos-hub; sleep 5; curl -fsS http://127.0.0.1:8790/v2/health/live'
+          node day.js   # the first tablet still gets in, and the shop is the one it was
+      - if: failure()
+        run: sudo journalctl -u dcpos-hub -n 60 --no-pager | grep -v KEY

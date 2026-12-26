@@ -1,0 +1,41 @@
+# The shop's hub, kept running. setup/server.sh puts this file in place; @HEAP@ is the server's own memory.
+[Unit]
+Description=dry-cleaner-pos hub
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/opt/dcpos/app
+EnvironmentFile=/opt/dcpos/dcpos.env
+Environment=DCPOS_V2_MEMWATCH=on
+ExecStart=/opt/dcpos/node/bin/node --max-old-space-size=@HEAP@ /opt/dcpos/app/hub/server.js --db /opt/dcpos/data/hub.db --port 8790 --host 127.0.0.1
+Restart=always
+RestartSec=3
+OOMScoreAdjust=-900
+# The hub runs as its own user, with no powers, and can write only its data folder.
+User=dcpos
+Group=dcpos
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/opt/dcpos/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
