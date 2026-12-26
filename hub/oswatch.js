@@ -23,6 +23,7 @@ function kindOf(step) {
   if (s === 'security-changed' || s === 'warning') return NOTE_KIND;
   return null;
 }
+const AUDIT_KIND = 'weekly-audit';
 /* @hub @watchdog @clock — an ISO time as the shop reads it */
 function shopTime(iso) {
   try { return new Date(iso).toLocaleString('en-US', { timeZone: SHOP.TIMEZONE, month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return String(iso); }
@@ -30,10 +31,10 @@ function shopTime(iso) {
 /* @hub @watchdog — the owner's words for one line's alert */
 function sayLine(r, kind) {
   const when = shopTime(r.at), what = r.detail ? ': ' + r.detail : '', k = r.kernel ? ' (kernel ' + r.kernel + ')' : '';
-  if (kind === OPEN_KIND) return '🔓 The server\'s weekly security look at ' + when + ' found the shop\'s files open to other programs on the server' + what + '. The shop works and the updates are a separate step; tell Claude today, and it will be closed again.';
-  if (kind === FAILED_KIND) return '🐧 The server\'s weekly updates FAILED at ' + when + ' — step ' + r.step + what + k + '. The shop may still be running; tell Claude today (os-updates.last.log on the server says why).';
-  if (r.step === 'security-changed') return '🐧 The server\'s weekly security look at ' + when + ' found a change since last week' + what + k + '. If nobody changed the server on purpose, tell Claude.';
-  return '🐧 The server\'s weekly updates gave a warning at ' + when + what + k + '. Nothing stopped; tell Claude when convenient.';
+  if (kind === OPEN_KIND) return '🔓 The server\'s weekly security look at ' + when + ' found the shop\'s files open to other programs on the server' + what + '. The shop works and the updates are a separate step; it needs closing again this week. The steps are below.';
+  if (kind === FAILED_KIND) return '🐧 The server\'s weekly updates FAILED at ' + when + ' — step ' + r.step + what + k + '. The shop may still be running. The steps are below. (os-updates.last.log on the server says why.)';
+  if (r.step === 'security-changed') return '🐧 The server\'s weekly security look at ' + when + ' found a change since last week' + what + k + '. If nobody changed the server on purpose, have it looked at this week. The steps are below.';
+  return '🐧 The server\'s weekly updates gave a warning at ' + when + what + k + '. Nothing stopped, and nothing is needed today. The steps are below.';
 }
 /* @hub @watchdog — the weekly-updates watch over one data folder */
 function oswatchFor(o) {
@@ -69,13 +70,24 @@ function oswatchFor(o) {
     rows.forEach(function (r) { const kind = kindOf(r.step); if (!kind) return; const key = 'os-update:' + r.at + ':' + r.step; if (keys.indexOf(key) >= 0) return; out.push({ key: key, kind: kind, note: sayLine(r, kind) }); keys.push(key); });
     const newest = rows.reduce(function (m, r) { const x = Date.parse(r.at); return x > m ? x : m; }, 0);
     if (newest && t - newest > OVERDUE_MS) { const key = 'os-updates-overdue:' + new Date(newest).toISOString(); if (keys.indexOf(key) < 0) { keys.push(key);
-      out.push({ key: key, kind: OVERDUE_KIND, note: '🐧 The server\'s weekly updates have not run for ' + Math.floor((t - newest) / 86400000) + ' days (the last line in os-updates.jsonl is from ' + shopTime(new Date(newest).toISOString()) + '). They run Sundays 3:30 AM; the job may be switched off — tell Claude.' }); } }
+      out.push({ key: key, kind: OVERDUE_KIND, note: '🐧 The server\'s weekly updates have not run for ' + Math.floor((t - newest) / 86400000) + ' days (the last line in os-updates.jsonl is from ' + shopTime(new Date(newest).toISOString()) + '). They run Sundays 3:30 AM; the job may be switched off. The steps are below.' }); } }
     last.lines = rows.length; last.newest = newest || null;
     if (out.length) { keepTold(); out.forEach(function (a) { try { if (typeof o.notify === 'function') o.notify(a); } catch (e) {   } }); last.raised += out.length; }
     return out.length;
   }
+  /* @hub @watchdog @audit */
+  function auditTick() {
+    let j = null; try { j = JSON.parse(fsO.readFileSync(pathO.join(o.dataDir, 'weekly-audit.json'), 'utf8')); } catch (e) { return 0; }
+    const at = Number(j && j.at) || 0, t = nowFn(); if (!at) return 0;
+    const say = function (key, note) { const keys = toldKeys(); if (keys.indexOf(key) >= 0) return 0; keys.push(key); keepTold(); try { if (typeof o.notify === 'function') o.notify({ key: key, kind: AUDIT_KIND, note: note }); } catch (e) {   } last.raised++; return 1; };
+    const day = shopTime(new Date(at).toISOString());
+    if (t - at > 9 * 86400000) return say('weekly-audit-late:' + at, '🔎 The weekly audit has not finished since ' + day + '. It runs by itself on the office computer, Sundays at 5 AM, or when that computer is next turned on. Leave it signed in on Sunday. The steps are below.');
+    if (String(j.status) === 'FAIL') return say('weekly-audit:' + at, '🔎 The weekly audit of ' + day + ' FAILED: ' + String(j.why || '').slice(0, 300) + '. The shop works. The steps are below.');
+    if (String(j.status) === 'COULD NOT RUN') return say('weekly-audit:' + at, '🔎 The weekly audit of ' + day + ' could not run: ' + String(j.why || '').slice(0, 300) + '. Nothing is known to be wrong. The steps are below.');
+    return 0;
+  }
   /* @hub @watchdog — numbers only */
   function state() { return { at: last.at, lines: last.lines, newest: last.newest, raised: last.raised }; }
-  return { tick: tick, state: state, file: file };
+  return { tick: tick, auditTick: auditTick, state: state, file: file };
 }
-module.exports = { oswatchFor: oswatchFor, parseLine: parseLine, kindOf: kindOf, OVERDUE_MS: OVERDUE_MS, FAILED_KIND: FAILED_KIND, NOTE_KIND: NOTE_KIND, OVERDUE_KIND: OVERDUE_KIND, OPEN_KIND: OPEN_KIND };
+module.exports = { oswatchFor: oswatchFor, parseLine: parseLine, kindOf: kindOf, OVERDUE_MS: OVERDUE_MS, FAILED_KIND: FAILED_KIND, NOTE_KIND: NOTE_KIND, OVERDUE_KIND: OVERDUE_KIND, OPEN_KIND: OPEN_KIND, AUDIT_KIND: AUDIT_KIND };

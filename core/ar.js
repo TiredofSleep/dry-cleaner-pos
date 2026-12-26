@@ -191,7 +191,7 @@ function arDashBody(){
   h+='<div class="panel"><div class="row" style="flex-wrap:wrap;align-items:center"><b>View:</b> <span class="chip '+(scope==='all'?'on':'')+'" onclick="arScope(\'all\')">All stores</span>'+S().stores.map(s=>'<span class="chip '+(scope===String(s.id)?'on':'')+'" onclick="arScope(\''+s.id+'\')">'+esc(s.name.split('–')[0].trim())+'</span>').join('')+'</div>';
   let accts=DB.customers.filter(c=>c.isAccount); if(scope!=='all') accts=accts.filter(c=>String(storeFamily(c.mainStore))===scope);
   const withBal=accts.filter(c=>(c.balance||0)>0.005); const total=withBal.reduce((a,c)=>a+(c.balance||0),0);
-  h+='<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><p class="muted" style="margin:6px 0">'+withBal.length+' account(s) owing · total <b>'+money(total)+'</b>'+(accts.length-withBal.length>0?' · '+(accts.length-withBal.length)+' paid up':'')+'</p><button class="btn green big" onclick="sendAllStatements()">📤 Send statements</button></div>';
+  h+='<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><p class="muted" style="margin:6px 0">'+withBal.length+' account(s) owing · total <b>'+money(total)+'</b>'+(accts.length-withBal.length>0?' · '+(accts.length-withBal.length)+' paid up':'')+'</p><span class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onclick="go(\'statements\')">📑 Account Statements</button><button class="btn green big" onclick="sendAllStatements()">📤 Send statements</button></span></div>';
   h+='<div style="margin:2px 0 4px;font-size:13px">'+statementRunLine()+'</div>';
   h+='<table><tr><th>Customer</th><th>Store</th><th class="right">Balance</th><th class="right">Days</th><th>Actions</th></tr>';
   if(!accts.length) h+='<tr><td colspan=5 class="muted">No account customers in this view.</td></tr>';
@@ -541,7 +541,7 @@ function statementHTML(c, opts){
   return '<style>.stmt{font-family:"Times New Roman",Georgia,serif;color:#000;max-width:760px;margin:0 auto;font-size:13px}.stmt .title{text-align:center;font-size:24px;font-weight:bold;letter-spacing:1px;margin:0 0 2px}.stmt .per{text-align:center;font-size:12px;color:#333;margin:0 0 12px}.stmt .top{display:flex;justify-content:space-between;gap:24px;margin-bottom:10px}.stmt .lbl{font-weight:bold}.stmt .meta td{padding:0 4px}.stmt .meta td:first-child{text-align:right;color:#333}.stmt .remit{border-top:1px solid #000;border-bottom:1px solid #000;padding:5px 2px;margin:8px 0;font-size:12px}.stmt table.lines{width:100%;border-collapse:collapse;margin-top:6px}.stmt table.lines th{border-bottom:1px solid #000;text-align:left;padding:3px 4px;font-size:12px}.stmt table.lines td{padding:2px 4px}.stmt .r{text-align:right}.stmt .sec{font-weight:bold;padding-top:6px}.stmt .muted{color:#777}.stmt tr.sub td{border-top:1px solid #000;font-weight:bold;padding-top:4px}.stmt .summary{margin:14px 0 6px;margin-left:auto;width:260px;border-collapse:collapse}.stmt .summary td{padding:2px 4px}.stmt .summary tr.due td{border-top:2px solid #000;font-weight:bold;font-size:14px;padding-top:4px}.stmt table.aging{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}.stmt table.aging th{border-top:1px solid #000;border-bottom:1px solid #000;padding:3px 4px;text-align:center}.stmt table.aging td{text-align:center;padding:3px 4px}.stmt .foot{margin-top:14px;font-size:11px;color:#333;text-align:center}</style>'
     +'<div class="stmt"><div class="title">'+esc(titleTxt)+'</div>'+(opts.periodLabel?'<div class="per">'+esc(opts.periodLabel)+'</div>':'<div style="height:12px"></div>')
     +'<div class="top"><div><span class="lbl">Bill To:</span><br>'+bill+'</div>'
-      +'<table class="meta"><tr><td>Page:</td><td>1</td></tr><tr><td>Closing Date:</td><td>'+stmtDay(closingD)+'</td></tr><tr><td>Due Date:</td><td>'+stmtDay(dueD)+'</td></tr><tr><td>Account #:</td><td>'+esc(c.spotId||c.id||'')+'</td></tr></table></div>'
+      +'<table class="meta"><tr><td>Page:</td><td>1</td></tr><tr><td>Closing Date:</td><td>'+stmtDay(closingD)+'</td></tr><tr><td>Due Date:</td><td>'+stmtDay(dueD)+'</td></tr><tr><td>Account #:</td><td>'+esc(String(c.spotId||c.accountNo||c.id||''))+'</td></tr></table></div>'
     +'<div class="remit"><span class="lbl">Remit To:</span> '+esc(stmtRemitTo())+'</div>'
     +'<table class="lines"><thead><tr><th>DATE</th><th>REFERENCE</th><th>DESCRIPTION</th><th class="r">AMOUNT</th></tr></thead><tbody>'+rows
       +'</tbody></table>'
@@ -591,7 +591,7 @@ function stmtBillDue(c){ if(!c) return 0; return stmtBilled(c, stmtPeriod({}).en
 /* @money @ar @account @render — the e-mail version of an account's statement */
 function statementEmailHTML(c, P){
   P=P||stmtPeriod({});
-  var st=storeById(c.mainStore)||(S().stores||[])[0]||{}; var ph=st.phone||STORES.phone(STORES.plantId);
+  var st=storeById(c.mainStore)||(S().stores||[])[0]||{}; var ph=st.phone||STORES.phoneIn(S().stores,STORES.plantId);
   var yearEnd=(P.title==='YEAR-END STATEMENT');
   return '<div style="font-family:Arial,Helvetica,sans-serif;color:#222;font-size:14px;max-width:760px;margin:0 auto 4px">'
     +'<p>Hello '+esc(c.first||cName(c))+',</p>'
@@ -637,7 +637,7 @@ function stmtStructured(c,P){
   var billTo=(c.isBusiness&&c.business&&String(c.business).trim()&&String(c.business).trim()!==cName(c)?[String(c.business).trim(),cName(c)]:[cName(c)]);     if(c.address) billTo.push(c.address); if(c.attn) billTo.push('ATTN: '+c.attn); if(c.email) billTo.push(c.email);
   if(!simple) ag=isClosed?null:acctAging(c);
   var perTag=stmtFileTag(P);
-  return { title:P.title||'STATEMENT', periodLabel:P.periodLabel||'', billTo:billTo, accountNo:String(c.spotId||c.id||''),
+  return { title:P.title||'STATEMENT', periodLabel:P.periodLabel||'', billTo:billTo, accountNo:String(c.spotId||c.accountNo||c.id||''),
     closing:stmtDay(P.closing||Date.now()), due:(P.due?stmtDay(P.due):''), remit:stmtRemitTo(),
     rows:rows, prevBal:prevBal, totPay:totPay, newChg:newChg, balDue:balDue, summary:summary,
     aging: ag?{current:ag.current,d30:ag.d30,d60:ag.d60,d90:ag.d90}:null,
@@ -739,7 +739,7 @@ function doEmailStatement(cid, opts){
     if(j&&j.ok){ var _rec=stmtRecordSent(c,opts,'email'); c.lastStatementSent=Date.now(); c._t=hlcNow(); saveDB(); var inv=j.__inv||0;     logEvent('Statement emailed',(opts&&opts.yearEnd?'year-end ':'')+cName(c)+' '+money(_rec?_rec.amt:(c.balance||0))+(inv?(' +'+inv+' inv'):'')+' → '+c.email); saveDB(true); toast('✅ Emailed to '+c.email+(inv?(' · '+inv+' invoice'+(inv===1?'':'s')):'')); }
     else if(j&&j.error==='not-connected'){ toast('⚠ Open the app FROM the hub to email statements'); }
     else if(j&&j.held){ logEvent('Statement HELD', cName(c)+' — '+String(j.error||'a card charge for them is being checked')); toast('⚠ Statement HELD — '+String(j.error||'a card charge for them is being checked')); }
-    else { var em=(j&&j.error)||'failed'; logEvent('Statement email failed', cName(c)+' — '+em); toast('⚠ Email failed: '+em); if(/not set up/i.test(em)) alert('Email isn\'t set up on the hub yet.\n\nOwner → Admin → Integrations → 📧 Email: enter your Gmail address + a Google App Password, Save, then try again.'); }
+    else { var em=(j&&j.error)||'failed'; logEvent('Statement email failed', cName(c)+' — '+em); toast('⚠ Email failed: '+em); if(/not set up/i.test(em)) alert('The hub has no mailbox password, so it cannot send e-mail.\n\nThe owner puts it in: Admin → Devices → 📖 Owner\'s guide, "Change a password the server uses". Until then, print it.'); }
     return j;
   });
 }
@@ -991,7 +991,7 @@ function stmtBacks(L, money) {
 function v1ArCust(c, money) {
   const x = routeM.v1Cust(c, money); if (!x) return null;
   const n = Number(c.store); x.mainStore = (c.store == null || c.store === '' || !isFinite(n)) ? null : n;
-  x.email = c.email || ''; x.address = c.address || ''; x.attn = c.attn || ''; x.spotId = c.spotId || ''; x.acctNum = c.acctNum || ''; x.isAccount = !!c.isAccount; x.billMonthly = !!c.billMonthly; x.lastStatementSent = c.lastStatementSent || 0; if (c.billTo) x.billTo = c.billTo; if (c.mergedInto) x.mergedInto = c.mergedInto;
+  x.email = c.email || ''; x.address = c.address || ''; x.attn = c.attn || ''; x.spotId = c.spotId || ''; if (c.accountNo) x.accountNo = c.accountNo;   x.acctNum = c.acctNum || ''; x.isAccount = !!c.isAccount; x.billMonthly = !!c.billMonthly; x.lastStatementSent = c.lastStatementSent || 0; if (c.billTo) x.billTo = c.billTo; if (c.mergedInto) x.mergedInto = c.mergedInto;
   if (c.stmtMail) x.stmtMail = true;
   x.stmts = v1Stmts(c.stmts);
   return x;

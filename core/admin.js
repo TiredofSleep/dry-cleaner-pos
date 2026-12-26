@@ -1,4 +1,5 @@
 'use strict';
+const SHOP = require('./shop');
 const staff = require('./staff');
 const pricingM = require('./pricing');
 
@@ -36,7 +37,7 @@ function v1Item(x) { if (!x) return null; const p = { id: x.itemId, name: x.name
 /* @price @port */
 function v1Up(x) { if (!x) return null; const u = { id: x.upId, name: x.name, level: x.level, basis: x.basis, amount: x.basis === 'percent' ? (x.percent || 0) : (x.cents || 0) / 100, press: x.press || 'any', follows: x.follows || 'onetime', creaseOnly: !!x.creaseOnly }; if (x.auto) u.auto = true; if (x.maxStack != null) u.maxStack = x.maxStack; if (x.retired) u.retired = true; return u; }
 /* @store @port */
-function v1Store(x) { if (!x) return null; const s = { id: Number(x.storeId), name: x.name, tax: x.taxRate, zip: x.zip || '' }; if (x.addr) s.addr = x.addr; if (x.parentStore != null) s.parentStore = Number(x.parentStore); return s; }
+function v1Store(x) { if (!x) return null; const s = { id: Number(x.storeId), name: x.name, tax: x.taxRate, zip: x.zip || '' }; if (x.addr) s.addr = x.addr; if (x.parentStore != null) s.parentStore = Number(x.parentStore); if (x.phone) s.phone = x.phone; if (Array.isArray(x.closed)) s.closed = x.closed.slice(); if (x.retired) s.retired = true; return s; }
 
 
 /* @price @admin — refuses an item with no name or a negative price */
@@ -44,6 +45,7 @@ function savePrice(f, was, newId) {
   const name=clean(str(f.name)).trim(); if(!name){ return { refused: 'Enter an item name' }; }
   const data={name:name,service:(str(f.service)||'Misc').trim()||'Misc',cat:(str(f.cat)||'').trim(),price:Number(str(f.price))||0,pieces:Math.max(1,Number(str(f.pieces))||1),taxable:!!f.taxable,rack:str(f.rack),station:str(f.station)};
   if ('askPrice' in f) data.askPrice = !!f.askPrice;
+  if ('warn' in f) { const w = str(f.warn).trim(); if (w.length > 200) return { refused: 'The note for the detailer is 200 letters at most' }; data.warn = clean(w); }
   const rec = Object.assign({}, v1Item(was) || { id: newId }, data);
   if (rec.price < 0) return { refused: 'A price is $0.00 or more' };
   return { payload: itemOf(rec) };
@@ -59,6 +61,7 @@ function saveUpcharge(f, was, newId, all) {
     data.follows = 'onetime';
     if (f.auto != null) data.auto = !!f.auto;
   }
+  if ('maxStack' in f && data.basis === 'stack') { const m = str(f.maxStack).trim(); if (m && !(/^[0-9]{1,2}$/.test(m) && Number(m) >= 1 && Number(m) <= 20)) return { refused: 'Most times on one piece is 1 to 20' }; data.maxStack = m ? Number(m) : null; }
   if (data.auto) { var other = (all || []).filter(function (u) { return u && u.auto && !u.retired && u.upId !== (was && was.upId); })[0]; if (other) return { refused: 'Only one charge can be automatic — ' + other.name + ' already is' }; }
   if (data.auto && (data.level !== 'item' || data.press !== 'any' || data.creaseOnly || (was && was.retired))) return { refused: 'An automatic charge goes on every new garment: per piece, any press, every garment — and not retired' };
   return { payload: upOf(Object.assign({}, v1Up(was) || { id: newId }, data)) };
@@ -70,6 +73,36 @@ function delUpcharge(was) {
   if (u.retired) delete u.retired; else u.retired = true;
   return { payload: upOf(u), back: !u.retired };
 }
+const STORES = require('./stores');
+const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/* @store @input */
+function phoneOf(s) { const t = str(s).trim(); if (!t) return ''; let d = t.replace(/[^0-9]/g, ''); if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : null; }
+/* @store @clock @input */
+function hoursTyped(rows) {
+  const w = [0, 1, 2, 3, 4, 5, 6].map(function (i) { const r = (rows || [])[i] || {}; return { open: str(r.open).trim().slice(0, 5), close: str(r.close).trim().slice(0, 5), shut: !!r.shut }; });
+  if (w.every(function (d) { return !d.shut && !d.open && !d.close; })) return { none: true };
+  for (let i = 0; i < 7; i++) { const d = w[i]; if (d.shut) continue;
+    if (!d.open || !d.close) return { refused: WEEK[i] + ': give the hour it opens and the hour it closes, or tick Shut' };
+    if (d.close <= d.open) return { refused: WEEK[i] + ' closes after it opens' }; }
+  if (w.every(function (d) { return d.shut; })) return { refused: 'A store is open one day a week at least — to stop using it, tap Close this store for good' };
+  const hours = w.map(function (d) { return d.shut ? null : { open: d.open, close: d.close }; }), no = pricebookA.hoursError(hours);
+  return no ? { refused: no } : { hours: hours };
+}
+/* @store @clock @input */
+function dayTicks(v) { return [].concat(v == null ? [] : v).map(Number).filter(function (d, i, a) { return Number.isInteger(d) && d >= 0 && d <= 6 && a.indexOf(d) === i; }).sort(); }
+/* @store @print @input */
+function printsAt(v, me, stores) {
+  const at = str(v).trim(), list = stores || [], name = function (id) { const s = list.filter(function (x) { return String(x.storeId) === String(id); })[0]; return (s && s.name) || ('store ' + id); };
+  if (STORES.isRoute(me.id, me.name) && at === String(STORES.routeCounter)) return { id: me.had != null ? at : '' };
+  if (!at) return { id: '' };
+  const to = list.filter(function (x) { return String(x.storeId) === at; })[0];
+  if (!to || at === String(me.id)) return { refused: 'Pick the store whose printer it uses' };
+  if (to.retired) return { refused: to.name + ' is closed — pick a store that is open' };
+  if (to.parentStore != null || STORES.isRoute(at, to.name)) return { refused: to.name + ' prints at another store itself — pick the store with the printer' };
+  const on = list.filter(function (x) { return !x.retired && String(x.storeId) !== String(me.id) && String(x.parentStore) === String(me.id); })[0];
+  if (on) return { refused: on.name + ' prints at ' + name(me.id) + ', so ' + name(me.id) + ' keeps its own printer' };
+  return { id: at };
+}
 /* @store @tax @admin — refuses a store with no name or a sales tax outside 0-25% */
 function saveStore(f, was, stores) {
   const name=str(f.name).trim(); if(!name){ return { refused: 'Enter a store name' }; } const tax=(Number(str(f.tax))||0)/100; const zip=str(f.zip).trim(); const addr=str(f.addr).trim();
@@ -77,10 +110,28 @@ function saveStore(f, was, stores) {
   let s;
   if (was) { s = Object.assign(v1Store(was), { name: name, addr: addr, zip: zip, tax: tax }); }
   else { const ids = (stores || []).map(function (x) { return Number(x.storeId); }).filter(function (n) { return Number.isFinite(n); }); const nid = (ids.length ? Math.max.apply(null, ids) : 0) + 1; s = { id: nid, name: name, addr: addr, zip: zip, tax: tax }; }
-  return { payload: storeOf(s) };
+  const p = storeOf(s), asked = ['storeId', 'name', 'taxRate', 'zip', 'addr'];
+  if (f.phone != null) { asked.push('phone'); const ph = phoneOf(f.phone); if (ph == null) return { refused: 'A phone is ten digits, like (555) 555-0100' }; if (ph && (ph !== STORES.phone(s.id) || !STORES.name(s.id))) p.phone = ph; }
+  if (f.parentStore != null) { asked.push('parentStore'); const at = printsAt(f.parentStore, { id: s.id, name: name, had: was && was.parentStore }, stores); if (at.refused) return at; delete p.parentStore; if (at.id) p.parentStore = at.id; }
+  if (f.hours != null) { asked.push('hours'); const h = hoursTyped(f.hours); if (h.refused) return h; if (h.hours) p.hours = h.hours; }
+  if (f.closed != null) { asked.push('closed'); const d = dayTicks(f.closed); if (d.length > 6) return { refused: 'Leave one day a week for pickups' };
+    if ((was && was.closed) || JSON.stringify(d) !== JSON.stringify(STORES.closedOf(s.id, name))) p.closed = d; }
+  if (was) Object.keys(was).forEach(function (k) { if (asked.indexOf(k) < 0 && p[k] == null && was[k] != null) p[k] = JSON.parse(JSON.stringify(was[k])); });
+  return { payload: p };
+}
+/* @store @admin */
+function closeStore(was, stores) {
+  if (!was) return { refused: 'No such store' };
+  const p = JSON.parse(JSON.stringify(was)); if (p.retired) { delete p.retired; return { payload: p, back: true }; }
+  if (STORES.isPlant(was.storeId, was.name)) return { refused: was.name + ' is where the clothes are cleaned, so it cannot be closed here' };
+  const on = (stores || []).filter(function (x) { return !x.retired && String(x.storeId) !== String(was.storeId) && (String(x.parentStore) === String(was.storeId) || (STORES.isRoute(x.storeId, x.name) && String(STORES.routeCounter) === String(was.storeId))); })[0];
+  if (on) return { refused: on.name + ' runs from ' + was.name + ' — close ' + on.name + ' first' };
+  p.retired = true; return { payload: p, back: false };
 }
 /* @settings @input — a typed comma list read back as positive numbers only */
 function numList(s) { return String(s == null ? '' : s).split(',').map(function (x) { return Number(String(x).trim()); }).filter(function (n) { return n > 0; }); }
+/* @settings @input */
+function numOr(v, d) { const t = str(v).trim(), n = Number(t); return t === '' || !isFinite(n) ? d : n; }
 /* @settings @input — a typed comma list read back as trimmed words, blanks dropped */
 function strList(s) { return String(s == null ? '' : s).split(',').map(function (x) { return String(x).trim(); }).filter(Boolean); }
 const pricebookA = require('../aggregates/pricebook');
@@ -100,6 +151,13 @@ function holidayKept(h) {
   const w = h || {}, out = { closed: [].concat(w.closed || []).map(function (x) { return holidayRow(x, false); }), due: [].concat(w.due || []).map(function (x) { return holidayRow(x, true); }) };
   out.closed.sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; });
   out.due.sort(function (a, c) { return a.from < c.from ? -1 : a.from > c.from ? 1 : 0; });
+  const op = [].concat(w.open || []).map(function (x) { return holidayRow(x, false); }).sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : 0; }); if (op.length) out.open = op;
+  return out;
+}
+/* @settings @order @store */
+function holidayOwnDays(fromIso) {
+  const pk = require('./promisedate').kit({ S: function () { return { stores: [] }; } }), d = new Date(String(fromIso || pk.todayISO()) + 'T12:00:00'), out = []; if (isNaN(d)) return out;
+  for (let i = 0; i < 370; i++, d.setDate(d.getDate() + 1)) { const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), nm = pk.promiseClosedName(iso, null); if (nm) out.push({ date: iso, name: nm === 'a closed day' ? 'the Friday after Thanksgiving' : nm }); }
   return out;
 }
 /* @settings @input */
@@ -110,11 +168,17 @@ function holidayChange(f, book) {
   let next;
   if (f.holidays != null) next = holidayKept(f.holidays);
   else {
-    const rm = list(f.holRemove), cDate = str(f.holClosedDate).trim(), cName = str(f.holClosedName).trim(), dStores = list(f.holDueStores),
+    const rm = list(f.holRemove), oDate = str(f.holOpenDate).trim(), cDate = str(f.holClosedDate).trim(), cName = str(f.holClosedName).trim(), dStores = list(f.holDueStores),
       dFrom = str(f.holDueFrom).trim(), dTo = str(f.holDueTo).trim(), dDue = str(f.holDueDate).trim(), dName = str(f.holDueName).trim(), dAlt = !!str(f.holDueAlt).trim();
     const addClosed = !!(cDate || cName), addDue = !!(dStores.length || dFrom || dTo || dDue || dName);
-    if (!rm.length && !addClosed && !addDue) return {};
+    if (!rm.length && !addClosed && !addDue && !oDate) return {};
     const w = { closed: (have.closed || []).filter(function (x) { return rm.indexOf(holidayKey(x, false)) < 0; }), due: (have.due || []).filter(function (x) { return rm.indexOf(holidayKey(x, true)) < 0; }) };
+    w.open = (have.open || []).filter(function (x) { return rm.indexOf('open:' + str(x && x.date).trim()) < 0; });
+    if (oDate) {
+      const own = holidayOwnDays(oDate).filter(function (x) { return x.date === oDate; })[0]; if (!own) return { refused: holidayDay(oDate) + ' is not a holiday the shop closes for by itself — for a closed day you added, tick its row to remove it' };
+      if (w.open.some(function (x) { return x.date === oDate; })) return { refused: holidayDay(oDate) + ' is already open on the holiday schedule' };
+      w.open = w.open.concat([own]);
+    }
     if (addClosed) {
       if (!cDate) return { refused: 'Pick the date the shop is closed' };
       if (w.closed.some(function (x) { return x.date === cDate; })) return { refused: holidayDay(cDate) + ' is already a closed day on the holiday schedule' };
@@ -133,25 +197,40 @@ function holidayChange(f, book) {
 /* @settings @render — the book's holiday schedule in plain words, one line per row, each with the key its remove tick names */
 function holidayLines(book) {
   const b = book || {}, h = b.holidays || {}, sn = function (id) { const s = b.stores && b.stores[String(id)]; return (s && s.name) || ('store ' + id); };
-  return (h.closed || []).map(function (x) { return { key: holidayKey(x, false), text: 'Closed ' + holidayDay(x.date) + (x.name ? ' — ' + x.name : '') }; })
+  return (h.open || []).map(function (x) { return { key: 'open:' + str(x && x.date).trim(), text: 'Open anyway ' + holidayDay(x.date) + (x.name ? ' — ' + x.name : '') }; }).concat((h.closed || []).map(function (x) { return { key: holidayKey(x, false), text: 'Closed ' + holidayDay(x.date) + (x.name ? ' — ' + x.name : '') }; }))
     .concat((h.due || []).map(function (x) { return { key: holidayKey(x, true), text: (x.alt === true ? '✂ Alterations only · ' : '') + (x.stores || []).map(sn).join(', ') + ' — dropped off ' + holidayDay(x.from) + (x.to !== x.from ? ' through ' + holidayDay(x.to) : '') + ': due ' + holidayDay(x.due) + ' at the earliest' + (x.name ? ' (' + x.name + ')' : '') }; }));
+}
+/* @settings @admin @press @drawer @money */
+function ownRules(f, book) {
+  const b = book || {}, set = {}, whole = function (v) { const t = str(v).trim(); return /^[0-9]{1,6}$/.test(t) ? Number(t) : null; };
+  if (f.plantDays != null) { const d = dayTicks(f.plantDays); if (!d.length) return { refused: 'Tick one production day at least' }; if (JSON.stringify(d) !== JSON.stringify(b.plantDays || STORES.plantDays)) set.plantDays = d; }
+  if (f.rushPlantDays != null) { const n = str(f.rushPlantDays).trim() === '' ? 1 : whole(f.rushPlantDays); if (n == null || n < 1 || n > 10) return { refused: 'A rush at the plant is 1 to 10 production days ahead' }; if (n !== (b.rushPlantDays == null ? 1 : b.rushPlantDays)) set.rushPlantDays = n; }
+  if (f.drawerFloats != null) { const have = b.drawerFloats || {}, out = {};
+    for (const id of Object.keys(f.drawerFloats)) { if (str(f.drawerFloats[id]).trim() === '') continue; const n = whole(f.drawerFloats[id]); if (n == null || n < 1 || n > 2000) return { refused: 'A drawer starts with $1 to $2,000, in whole dollars' }; if (n * 100 !== (have[id] == null ? SHOP.DRAWER_FLOAT * 100 : have[id])) out[id] = n * 100; }
+    if (Object.keys(out).length) set.drawerFloats = out; }
+  if (f.cashRound != null) { const on = str(f.cashRound) === 'nickel'; if (on !== (b.cashRound == null ? SHOP.CASH_ROUND : b.cashRound)) set.cashRound = on; }
+  if (f.reviewCredit != null && str(f.reviewCredit).trim() !== '') { const n = whole(f.reviewCredit); if (n == null || n < 1 || n > 2000) return { refused: 'The review credit is $1 to $2,000, in whole dollars' }; if (n * 100 !== (b.reviewCreditCents == null ? SHOP.REVIEW_CREDIT * 100 : b.reviewCreditCents)) set.reviewCreditCents = n * 100; }
+  return { set: set };
 }
 /* @settings @admin — refuses any shop rule out of range */
 function saveRules(f, book) {
   const want = { splitSize: Math.max(1, Number(str(f.splitSize)) || 5), washFoldCents: cents(Number(str(f.washFold)) || 0), acctHoldDays: Math.max(0, Number(str(f.acctHoldDays)) || 0), rackMode: str(f.rackMode) };
-  if (f.promiseDays != null) want.promiseDays = Math.max(0, Number(str(f.promiseDays)) || 7); if (f.billingDay != null) want.billingDay = Math.min(28, Math.max(1, Number(str(f.billingDay)) || 1));
+  if (f.promiseDays != null) want.promiseDays = Math.max(0, numOr(f.promiseDays, 7)); if (f.billingDay != null) want.billingDay = Math.min(28, Math.max(1, Number(str(f.billingDay)) || 1));
   if (f.autoCloseTime != null) { const t = str(f.autoCloseTime) || '21:00'; if (!/^[0-2][0-9]:[0-5][0-9]$/.test(t)) return { refused: 'Auto-close time is HH:MM' }; want.autoClose = { on: true, time: t }; }
   if (f.reminderDays != null) want.reminderDays = numList(f.reminderDays); if (f.storageDays != null) want.storageDays = numList(f.storageDays); if (f.storagePct != null) want.storagePct = Number(str(f.storagePct)) || 0;
-  if (f.washFoldLoad != null) want.washFoldLoadCents = cents(Number(str(f.washFoldLoad)) || 30); if (f.stainSeconds != null) want.stainSeconds = Math.max(5, Number(str(f.stainSeconds)) || 60); if (f.rushDays != null) want.rushDays = Math.max(0, Number(str(f.rushDays)) || 1);
-  if (want.washFoldLoadCents != null && want.washFoldLoadCents > 100000) return { refused: 'One load is $0 to $1,000' }; if (want.stainSeconds != null && want.stainSeconds > 3600) return { refused: 'Free spotting is 5 to 3600 seconds' }; if (want.rushDays != null && want.rushDays > 60) return { refused: 'Rush days is 0 to 60' };
+  if (f.washFoldLoad != null) want.washFoldLoadCents = cents(numOr(f.washFoldLoad, 30)); if (f.stainSeconds != null) want.stainSeconds = Math.max(5, Number(str(f.stainSeconds)) || 60); if (f.rushDays != null) want.rushDays = Math.max(0, Number(str(f.rushDays)) || 1);
+  if (want.promiseDays != null && want.promiseDays !== Math.floor(want.promiseDays)) return { refused: 'Promise days is a whole number of days' };
+  for (const l of [['reminderDays', 'Reminder days'], ['storageDays', 'Storage-fee days']]) if (want[l[0]] && !want[l[0]].length && str(f[l[0]]).trim()) return { refused: l[1] + ' are numbers with a comma between, like 14, 30 — or blank for the standard ones' };
+  if (want.washFoldLoadCents != null && (want.washFoldLoadCents < 0 || want.washFoldLoadCents > 100000)) return { refused: 'One load is $0 to $1,000' }; if (want.stainSeconds != null && want.stainSeconds > 3600) return { refused: 'Free spotting is 5 to 3600 seconds' }; if (want.rushDays != null && want.rushDays > 60) return { refused: 'Rush days is 0 to 60' };
   if (want.promiseDays != null && want.promiseDays > 60) return { refused: 'Promise days is 0 to 60' }; if (want.storagePct != null && (want.storagePct < 0 || want.storagePct > 100)) return { refused: 'Storage fee is a percent' };
   if (f.taxEmail != null) { want.taxEmail = str(f.taxEmail).slice(0, 200); if (want.taxEmail && !/^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(want.taxEmail)) return { refused: 'The sales-tax e-mail is not an address' }; }
   if (want.splitSize > 50) return { refused: 'A bag holds 1 to 50 garments' };
   if (!(want.acctHoldDays === Math.floor(want.acctHoldDays)) || want.acctHoldDays > 3650) return { refused: 'Hold days is a whole number of days' };
   if (want.splitSize !== Math.floor(want.splitSize)) return { refused: 'Garments per bag is a whole number' };
   if (['last2', 'abc', 'manual'].indexOf(want.rackMode) < 0) return { refused: 'Pick how bags rack' };
+  const own = ownRules(f, book); if (own.refused) return own;
   const hol = holidayChange(f, book); if (hol.refused) return { refused: hol.refused };
-  const b = book || {}, set = {};
+  const b = book || {}, set = own.set;
   if (b.splitSize !== want.splitSize) set.splitSize = want.splitSize;
   if (b.washFoldCents !== want.washFoldCents) set.washFoldCents = want.washFoldCents;
   if ((b.acctHoldDays == null ? 0 : b.acctHoldDays) !== want.acctHoldDays) set.acctHoldDays = want.acctHoldDays;
@@ -171,8 +250,9 @@ function addressSplit(payload) {
 }
 /* @settings @customer — the owner's starch, pants, spotting, color and pattern lists */
 function savePrefLists(f, book, defaults) {
-  const want = {}, have = (book && book.prefLists) || {}, set = {};
-  ['starch', 'pants', 'spotting', 'colors', 'patterns'].forEach(function (k) { if (f[k] == null) return; const l = strList(f[k]).map(function (x) { return x.slice(0, 40); }).slice(0, 40); if (!l.length) return; const cur = have[k] || (defaults && defaults[k]) || []; if (JSON.stringify(cur) !== JSON.stringify(l)) set[k] = l; });
+  const want = {}, have = (book && book.prefLists) || {}, set = {}; let long = '';
+  ['starch', 'pants', 'spotting', 'colors', 'patterns'].forEach(function (k) { if (f[k] == null) return; let l = strList(f[k]); l.forEach(function (x) { if (x.length > 40 && !long) long = '"' + x.slice(0, 40) + '…" is too long: 40 letters at most for one choice'; }); if (l.length > 40 && !long) long = 'A list holds 40 choices at most. One of them has ' + l.length; if (!l.length) l = ((defaults && defaults[k]) || []).slice(0, 40); if (!l.length) return;   const cur = have[k] || (defaults && defaults[k]) || []; if (JSON.stringify(cur) !== JSON.stringify(l)) set[k] = l; });
+  if (long) return { refused: long };
   return Object.keys(set).length ? { payload: { prefLists: set } } : { refused: 'Nothing changed' };
 }
 /* @permission @employee — flips one ability for one role */
@@ -190,7 +270,7 @@ function employeeChange(f, was) {
   if ('rate' in f) change.rate = Math.min(1000, Number(str(f.rate)) || 0);
   if ('dept' in f) change.dept = str(f.dept).trim().slice(0, 60);
   if ('vacAnnual' in f) change.vacAnnual = Math.min(2000, Math.max(0, Number(str(f.vacAnnual)) || 0));
-  if ('lang' in f) change.lang = str(f.lang) === 'es' ? 'es' : '';
+  if ('lang' in f) change.lang = str(f.lang) === 'es' ? 'es' : ''; if (f.slip != null) change.printSlip = !!f.slip;
   if (f.mainStore != null) change.mainStore = str(f.mainStore).trim();
   return change;
 }
@@ -200,6 +280,7 @@ function payChanged(change, was) { return !!was && ((change.rate != null && chan
 function employeeSet(change, was, pinRec, today) {
   const set = {};
   ['name', 'role', 'active', 'perms', 'rate', 'dept', 'vacAnnual', 'lang'].forEach(function (k) { if (change[k] === undefined) return; if (!was || JSON.stringify(was[k]) !== JSON.stringify(change[k])) set[k] = change[k]; });
+  if (change.printSlip !== undefined && change.printSlip !== !!(was && was.printSlip)) set.printSlip = change.printSlip;
   if (change.pin != null) set.pin = pinRec;
   const ms = mainStoreSet(change.mainStore, was, today); if (ms) Object.assign(set, ms);
   return set;
@@ -216,6 +297,6 @@ function mainStoreSet(pick, was, today) {
 
 module.exports = { savePrefLists: savePrefLists, numList: numList, strList: strList,
   clean: clean, itemOf: itemOf, upOf: upOf, storeOf: storeOf, sameStore: sameStore, v1Item: v1Item, v1Up: v1Up, v1Store: v1Store,
-  savePrice: savePrice, delPrice: delPrice, saveUpcharge: saveUpcharge, delUpcharge: delUpcharge, saveStore: saveStore, saveRules: saveRules, addressSplit: addressSplit, holidayChange: holidayChange, holidayKept: holidayKept, holidayKey: holidayKey, holidayLines: holidayLines, holidayDay: holidayDay,
+  savePrice: savePrice, delPrice: delPrice, saveUpcharge: saveUpcharge, delUpcharge: delUpcharge, saveStore: saveStore, closeStore: closeStore, phoneOf: phoneOf, holidayOwnDays: holidayOwnDays, saveRules: saveRules, addressSplit: addressSplit, holidayChange: holidayChange, holidayKept: holidayKept, holidayKey: holidayKey, holidayLines: holidayLines, holidayDay: holidayDay,
   toggleRolePerm: toggleRolePerm, employeeChange: employeeChange, employeeSet: employeeSet, mainStoreSet: mainStoreSet, payChanged: payChanged
 };

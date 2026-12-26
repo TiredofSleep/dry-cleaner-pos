@@ -136,6 +136,12 @@ function ephDel(i){ ephSync(); window.__eph.splice(i,1); if(window.__eph.length 
 /* @customer — makes one phone row the customer's primary number */
 function ephPrimary(i){ ephSync(); window.__eph.forEach(function(p,j){ p.primary=(j===i); }); renderEphones(); }
 /* @customer — reads a phone row's 'texts OK' box back into the editor */
+/* @customer @sms — does the owner say this row's number takes texts? */
+function ephSaid(p){ var d=digits10(p&&p.number); return d.length===10 && (window.__ephOk||[]).indexOf(d)>=0; }
+/* @customer @sms @owner — ✓ It does take texts / Undo on a phone row */
+function ephSay(i,on){ ephSync(); var p=(window.__eph||[])[i]; if(!p || !env.textsOk) return; var d=digits10(p.number);
+  env.textsOk(window.__ephCust, d, on, function(list){ window.__ephOk=list.slice(); var c=cust(window.__ephCust); if(c) c.textsOk=list.slice(); if(on){ p.type='unknown'; p.text=true; } renderEphones(); }); }
+/* @customer — reads a phone row's 'texts OK' box back into the editor */
 function ephFlag(i){ ephSync(); var p=window.__eph[i]; if(p) p.text=document.getElementById('epht'+i).checked; }
 /* @screen @customer @sms — a customer’s several phone numbers and which of them accept texts */
 function renderEphones(){ var box=document.getElementById('ephones'); if(!box) return; var ph=window.__eph||[];
@@ -143,7 +149,8 @@ function renderEphones(){ var box=document.getElementById('ephones'); if(!box) r
     +'<input id="ephn'+i+'" inputmode="tel" value="'+esc(p.number||'')+'" placeholder="5555550123" onchange="ephLook('+i+')" style="flex:1;min-width:120px">'
     +'<select id="ephl'+i+'" style="width:auto"><option value=""'+(!p.label?' selected':'')+'>label…</option>'+['cell','home','work','other'].map(function(o){return '<option'+(p.label===o?' selected':'')+'>'+o+'</option>';}).join('')+'</select>'
     +'<label style="margin:0;white-space:nowrap"'+(land?' title="Landlines can\'t receive texts"':'')+'><input type="checkbox" id="epht'+i+'" '+(p.text!==false&&!land?'checked':'')+(land?' disabled':'')+' onclick="ephFlag('+i+')" style="width:auto"> 📲 texts</label>'
-    +'<span id="ephtag'+i+'" class="muted" style="font-size:11px;white-space:nowrap">'+phoneTypeTag(p.type)+'</span>'
+    +'<span id="ephtag'+i+'" class="muted" style="font-size:11px;white-space:nowrap">'+(ephSaid(p)?'📲 takes texts — the owner said so':phoneTypeTag(p.type))+'</span>'
+    +(window.__ephCust&&env.textsOk&&(land||ephSaid(p))?'<button class="back" onclick="ephSay('+i+','+(land?'true':'false')+')" title="'+(land?'The phone company calls it a landline. If it does take texts, the owner can say so':'Go back to what the phone company says')+'">'+(land?'✓ It does take texts…':'Undo')+'</button>':'')
     +'<label style="margin:0;white-space:nowrap"><input type="radio" name="ephprim" '+(p.primary?'checked':'')+' onclick="ephPrimary('+i+')" style="width:auto"> primary</label>'
     +'<button class="back" onclick="ephDel('+i+')" title="Remove this number">✕</button>'
     +'</div>'; }).join('');
@@ -155,6 +162,7 @@ function phoneShapeWhy(raw){ raw=String(raw||'').replace(/\D/g,''); if(!raw || r
 /* @customer @sms */
 function ephLook(i){ ephSync(); var p=(window.__eph||[])[i]; if(!p) return; var raw=String(p.number||''), d=digits10(raw);
   var say=function(t){ var k=(window.__eph||[]).indexOf(p), tag=k>=0?document.getElementById('ephtag'+k):null; if(tag) tag.textContent=t; };
+  if(ephSaid(p)){ say('📲 takes texts — the owner said so'); return; }
   if(!raw){ say(phoneTypeTag(p.type)); return; }
   var why=phoneShapeWhy(raw); if(why){ say(why); return; }
   say('⏳ checking…');
@@ -172,7 +180,7 @@ function bmpPhoneCheck(){ var el=document.getElementById('bmpP'), m=document.get
 function ephCheck(){ ephSync(); var ph=window.__eph||[]; var msg=document.getElementById('ephmsg');
   if(!(typeof SYNC!=='undefined' && SYNC.apiBase)){ if(msg) msg.textContent='Hub not reachable — can\'t check line types right now.'; return; }
   if(msg) msg.textContent='Checking with the phone company…';
-  var jobs=ph.filter(function(p){ return digits10(p.number).length===10; }).map(function(p){ return phoneLookup(p.number).then(function(lt){ if(lt){ p.type=lt; if(lt==='landline') p.text=false; } else { p._nolook=true; } }); });
+  var jobs=ph.filter(function(p){ return digits10(p.number).length===10 && !ephSaid(p); }).map(function(p){ return phoneLookup(p.number).then(function(lt){ if(lt){ p.type=lt; if(lt==='landline') p.text=false; } else { p._nolook=true; } }); });
   Promise.all(jobs).then(function(){ renderEphones(); var m=document.getElementById('ephmsg'); if(!m) return;
     var land=ph.some(function(p){return p.type==='landline';}); var unk=ph.some(function(p){return p._nolook;}); var bad=ph.some(function(p){return p.type==='invalid';});
     m.textContent = (bad?'❌ Not a working number — check the digits. ':'')+(land?'☎ Landline(s) set to "no texts". ':(bad?'':'✓ Checked. ')) + (unk?'Some couldn\'t be checked (Twilio not set up on the hub yet) — left as unchecked.':''); }); }
@@ -180,6 +188,7 @@ function ephCheck(){ ephSync(); var ph=window.__eph||[]; var msg=document.getEle
 function editCustomer(id, pre){ var isNew=(id==='__new'); const c=isNew?custDraft(pre||{}):cust(id); if(!c) return; const adm=(isOwner()); const biz=can('customers');
   window.__eph=normCustPhones(c).map(function(p){ return {id:p.id,number:p.number,label:p.label||'',text:p.text!==false,type:p.type||'unknown',primary:!!p.primary}; });
   if(!window.__eph.length) window.__eph=[{id:phoneId(),number:'',label:'',text:true,type:'unknown',primary:true}];
+  window.__ephOk=(c.textsOk||[]).slice(); window.__ephCust=isNew?'':c.id;
   window.__erem=(Array.isArray(c.reminders)&&c.reminders.length)?c.reminders.slice():((c.reminder||'').trim()?[String(c.reminder).trim()]:[]);
   modal('<h2>'+(isNew?'➕ New customer':'✎ Edit customer')+'</h2>'+
     '<label><input type="checkbox" id="ebiz" '+(c.isBusiness?'checked':'')+' onclick="custBizToggle(\'e\')" style="width:auto"> 🏢 Business / commercial account</label>'+
@@ -189,7 +198,7 @@ function editCustomer(id, pre){ var isNew=(id==='__new'); const c=isNew?custDraf
     '<label style="margin-top:8px">📞 Phone numbers <span class="muted">— check 📲 on any number that should get texts (landlines can\'t)</span></label><div id="ephones"></div>'+
     '<label style="margin-top:2px"><input type="checkbox" id="enoph" '+(c.noPhone?'checked':'')+' style="width:auto"> 🚫 No phone number <span class="muted">— only when the customer will not give one</span></label>'+
     '<label style="margin-top:6px"><input type="checkbox" id="etx" '+(c.noText?'checked':'')+' style="width:auto"> 📵 Never text this customer (master off)'+((c.noText&&c.noTextReason)?' <span class="muted">(auto-off: '+esc(c.noTextReason)+')</span>':'')+'</label>'+
-    '<label>Main store</label><select id="ems" onchange="toggleRouteFields(\'e\')">'+(c.mainStore?'':'<option value="" selected>— pick their store —</option>')+S().stores.map(s=>'<option value="'+s.id+'" '+(c.mainStore==s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select>'+
+    '<label>Main store</label><select id="ems" onchange="toggleRouteFields(\'e\')">'+(c.mainStore?'':'<option value="" selected>— pick their store —</option>')+S().stores.filter(s=>!s.retired||c.mainStore==s.id).map(s=>s.retired?Object.assign({},s,{name:s.name+' (closed)'}):s).map(s=>'<option value="'+s.id+'" '+(c.mainStore==s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select>'+
     '<div class="grid3">'+
       '<div><label>Starch</label><select id="est">'+S().starch.concat(c.prefs.starch&&S().starch.indexOf(c.prefs.starch)<0?[c.prefs.starch]:[]).map(o=>'<option '+(c.prefs.starch===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select></div>'+
       '<div><label>Pants</label><select id="epa">'+S().pants.concat(c.prefs.pants&&S().pants.indexOf(c.prefs.pants)<0?[c.prefs.pants]:[]).map(o=>'<option '+(c.prefs.pants===o?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select></div>'+
@@ -217,16 +226,17 @@ function editCustomer(id, pre){ var isNew=(id==='__new'); const c=isNew?custDraf
       '<label>Statement ATTN / contact</label><input id="eattn" value="'+esc(c.attn||'')+'" placeholder="e.g. the bookkeeper">'+
       '<label><input type="checkbox" id="esto" '+(c.statementOnly?'checked':'')+(biz?'':' disabled')+' style="width:auto"> ✉️ Statement ONLY — pays by check; never auto-charge a card'+(biz?'':' <span class="muted">🔒 manager+</span>')+'</label>'+
       '<label><input type="checkbox" id="esmail" '+(c.stmtMail?'checked':'')+(biz?'':' disabled')+' style="width:auto"> 📮 Mail my statement — print it to post, never email it'+(biz?'':' <span class="muted">🔒 manager+</span>')+'</label>'+
-      '<label>🧾 Bills to another account <span class="muted">(joint billing — e.g. two people, one business account; their charges land on that statement)</span></label><select id="ebt" '+(biz?'':'disabled')+'>'+'<option value="">— pays for themselves —</option>'+DB.customers.filter(function(x){ return x.isAccount && x.id!==c.id; }).map(function(x){ return '<option value="'+x.id+'" '+(c.billTo===x.id?'selected':'')+'>'+esc((x.business||(custListLabel(x))).trim())+'</option>'; }).join('')+'</select>'+
+      '<label>Account # printed on the statement <span class="muted">(only if theirs must read differently)</span></label><input id="espot" maxlength="'+FORM_TEXT.spotId+'" autocomplete="off"'+(biz?'':' disabled')+' value="'+esc(c.spotId||'')+'" placeholder="'+(c.accountNo?esc(String(c.accountNo)):'their permanent account #')+'">'+
       (hasCardOnFile(c)?'<div class="help" style="margin:-2px 0 4px;color:#1d7a3e">💳 Card on file '+esc(payCardBrandMask(defaultCard(c)))+' — default is <b>pay at pickup/delivery</b> (charged each visit). This A/R flag makes it a monthly statement instead.</div>':'')+
     '</div>'+
+    '<div id="eBillWrap" style="display:'+(c.isAccount?'none':'')+'"><label>🧾 Bills to another account <span class="muted">(joint billing — e.g. two people, one business account; what they owe goes on that account’s statement)</span></label><select id="ebt" '+(biz?'':'disabled')+'>'+'<option value="">— pays for themselves —</option>'+DB.customers.filter(function(x){ return x.id!==c.id && (c.billTo===x.id || (x.isAccount && !x.mergedInto)); }).map(function(x){ return '<option value="'+esc(x.id)+'" '+(c.billTo===x.id?'selected':'')+'>'+esc((x.business||(custListLabel(x))).trim())+(x.isAccount&&!x.mergedInto?'':' (not an account now)')+'</option>'; }).join('')+'</select></div>'+
     '<label><input type="checkbox" id="enr" '+(c.noRushCharge?'checked':'')+(biz?'':' disabled')+' style="width:auto"> Free rush — never add a rush charge for this customer'+(biz?'':' <span class="muted">🔒 manager+</span>')+'</label>'+
     '<div class="row" style="justify-content:space-between;align-items:center;margin-top:12px"><button class="btn" style="border-color:#1f5fa8;color:#1f5fa8" onclick="saveCustomer(\''+id+'\',\'bagtag\')" title="Save, then print an express Happy Bag tag with a scannable barcode">🏷️ Print bag tag</button><div><button class="back" onclick="closeModal()">Cancel</button> <button class="btn green" onclick="saveCustomer(\''+id+'\')">'+(isNew?'Save &amp; Select':'Save')+'</button></div></div>');
   renderEphones(); renderEReminders();
   if(isNew){ try{ var _named=(c.first||c.last||c.business); var _pn=document.querySelector('#ephones input'); var _tgt=(_named&&_pn)?_pn:document.getElementById(c.isBusiness?'ebn':'efirst'); if(_tgt) _tgt.focus(); }catch(e){} }
 }
 /* @customer @render — show/hide the account sub-fields as the "A/R account" box is ticked */
-function acctToggle(pfx){ var cb=document.getElementById(pfx+'ac'), w=document.getElementById(pfx+'AcctWrap'); if(cb&&w) w.style.display=cb.checked?'':'none'; }
+function acctToggle(pfx){ var cb=document.getElementById(pfx+'ac'), w=document.getElementById(pfx+'AcctWrap'); if(cb&&w) w.style.display=cb.checked?'':'none'; var bw=document.getElementById(pfx+'BillWrap'); if(cb&&bw) bw.style.display=cb.checked?'none':'';   }
 /* @customer @render — the reminder-notes editor */
 function renderEReminders(){ var box=document.getElementById('eReminders'); if(!box) return; var a=window.__erem||[];
   if(!a.length){ box.innerHTML='<p class="muted" style="margin:2px 0;font-size:13px">No reminders yet — add one if this customer needs a note shown every visit.</p>'; return; }
@@ -344,21 +354,25 @@ function saveCustomer(id, after){
     if(_twins.length){ var _tw=_twins[0], _typed=custAggM.twinPhones({phones:(window.__eph||[])}), _sh=custAggM.twinPhones(_tw).filter(function(d){ return _typed.indexOf(d)>=0; })[0]||_tw.phone;
       _dropNew();
       toast('🔁 '+(custName(_tw)||((_tw.first||'')+' '+(_tw.last||'')).trim())+' '+(_sh?fmtPhone(_sh)+' ':'')+'is already a customer with this name and phone — one card per person. Change the phone, or ask the owner to merge the two (Admin → Customers → 🔀 Merge). Nothing was saved.'); return; } }
+  var _em=(val('eemail')||'').replace(/[<>]/g,'').split(/[,;\s]+/).filter(Boolean).join(', '), _rn=(val('ern')||'').replace(/[<>]/g,'');
+  if(_em.length>FORM_TEXT.email){ _dropNew(); toast('✉️ The e-mail addresses are '+_em.length+' characters together and the card holds '+FORM_TEXT.email+' — take one off. Nothing was saved.'); return; }
+  if(_rn.length>FORM_TEXT.routeNotes){ _dropNew(); toast('🚚 The pickup / delivery notes are '+_rn.length+' characters and the card holds '+FORM_TEXT.routeNotes+' — make them shorter. Nothing was saved.'); return; }
   c.isBusiness=isBiz; c.business=business;
-  c.first=first; c.last=last; c.email=clean((val('eemail')||'').trim()).split(/[,;\s]+/).filter(Boolean).join(', ');    
+  c.first=first; c.last=last; c.email=_em;    
   var _phs=(window.__eph||[]).map(function(p){ return {id:p.id||phoneId(),number:digits10(p.number)?String(p.number).replace(/\D/g,''):'',label:(p.label||'').slice(0,10),text:p.text!==false,type:p.type||'unknown',primary:!!p.primary}; }).filter(function(p){ return p.number; }); if(_phs.length && !_phs.some(function(p){return p.primary;})) _phs[0].primary=true; c.phones=_phs; if(!_phs.length) c.phone=''; normCustPhones(c);
   { var _np=!_anyPh && !!(_noPhBox && _noPhBox.checked); if(_np!==!!c.noPhone) logEvent(_np?'No phone number':(_anyPh?'Phone number added':'No-phone tick removed'), (c.business||c.first+' '+c.last)+(_np?': the customer gave none':'')+' · by '+(empName()||'—')); c.noPhone=_np; }
   if(c.phoneFix){ delete c.phoneFix; logEvent('Phone number confirmed', custName(c)+' — the wrong-number flag is cleared'); }
   c.mainStore=Number(val('ems')); var _rs=isRouteStore(c.mainStore)||!!((c.route||'').trim()); setPrefs(c,{starch:val('est'),pants:val('epa'),spotting:val('esp'),shirt:val('esh'),jeans:val('eje'),starchSplit:val('esplit')});
   { var _rem=(window.__erem||[]).map(function(t){ return String(t||'').trim(); }).filter(Boolean); c.reminders=_rem; c.reminder=_rem.join('\n\n'); }
   c.attn=clean(val('eattn'));
-  c.route=_rs?clean(val('ert')):''; c.address=_rs?clean(val('eaddr')):''; c.routeNotes=_rs?clean(val('ern')):''; c.stop=_rs?(Number(val('estop'))||0):0; c.alwaysPickup=_rs?!!(document.getElementById('eap')&&document.getElementById('eap').checked):false;
+  c.route=_rs?clean(val('ert')):''; c.address=_rs?clean(val('eaddr')):''; c.routeNotes=_rs?_rn:''; c.stop=_rs?(Number(val('estop'))||0):0; c.alwaysPickup=_rs?!!(document.getElementById('eap')&&document.getElementById('eap').checked):false;
   var _tx=document.getElementById('etx'); if(_tx){ if(_tx.checked!==!!c.noText) logEvent('Texting '+(_tx.checked?'turned OFF':'turned ON'), c.first+' '+c.last+' · by '+(empName()||'—')); c.noText=_tx.checked; if(!_tx.checked) c.noTextReason=''; }
   if(can('customers')){ var _ea=document.getElementById('eac'); if(_ea && _ea.checked!==!!c.isAccount){ logEvent('Account status', c.first+' '+c.last+': '+(_ea.checked?'→ HOUSE ACCOUNT (no counter payment)':'→ regular')+' · by '+(empName()||'—')); c.isAccount=_ea.checked; }
     var _ebt=document.getElementById('ebt'); if(_ebt){ var _nbt=c.isAccount?'':String(_ebt.value||'');
       if(_nbt!==(c.billTo||'')){ var _pc=_nbt?cust(_nbt):null; logEvent('Joint billing', c.first+' '+c.last+': '+(_nbt?('bills to '+(_pc?(_pc.business||custName(_pc)):_nbt)):'pays for themselves')+' · by '+(empName()||'—')); c.billTo=_nbt||''; } } var _en=document.getElementById('enr'); if(_en && _en.checked!==!!c.noRushCharge){ logEvent('Free-rush flag', c.first+' '+c.last+': '+(_en.checked?'ON':'off')+' · by '+(empName()||'—')); c.noRushCharge=_en.checked; }
     var _esto=document.getElementById('esto'); if(_esto && _esto.checked!==!!c.statementOnly){ logEvent('Statement-only flag', (c.business||c.first+' '+c.last)+': '+(_esto.checked?'ON — pays by check, the monthly run must never touch a card':'off — card auto-charge allowed again')+' · by '+(empName()||'—')); c.statementOnly=_esto.checked; }
     var _esm=document.getElementById('esmail'); if(_esm && _esm.checked!==!!c.stmtMail){ logEvent('Statement by mail', (c.business||c.first+' '+c.last)+': '+(_esm.checked?'ON — the monthly run prints it to post, never emails it':'off — emailed again when there is an address')+' · by '+(empName()||'—')); c.stmtMail=_esm.checked; }
+    var _esn=document.getElementById('espot'); if(_esn && c.isAccount) c.spotId=clean(_esn.value).trim();
     c.billMonthly=!!c.isAccount;
     if(c.isAccount && !c.accountNo){ c.accountNo=nextAccountNo(); logEvent('Account number', (c.business||c.first+' '+c.last)+' → #'+c.accountNo+' · by '+(empName()||'—')); }
   }
@@ -367,13 +381,13 @@ function saveCustomer(id, after){
   if(after==='bagtag'){ printBagTag(id); return; }
   if(_added){ pickCustomer(id); return; }
   if(window.__requick){ const q=window.__requick; window.__requick=null; quickForm(q); } else { go(state.screen||'home', state.params||{}); } }
-  return { editCustomer: editCustomer, saveCustomer: saveCustomer, ephAdd: ephAdd, ephDel: ephDel, ephPrimary: ephPrimary, ephFlag: ephFlag, ephCheck: ephCheck, ephLook: ephLook, bmpPhoneCheck: bmpPhoneCheck, phoneShapeWhy: phoneShapeWhy, renderEphones: renderEphones, acctToggle: acctToggle, eRemAdd: eRemAdd, eRemDel: eRemDel, renderEReminders: renderEReminders, custNameWhy: custNameWhy, custNameOK: custNameOK, custBumper: custBumper, custBumperSave: custBumperSave, custBumperSkip: custBumperSkip, addrType: addrType };
+  return { editCustomer: editCustomer, saveCustomer: saveCustomer, ephAdd: ephAdd, ephDel: ephDel, ephPrimary: ephPrimary, ephFlag: ephFlag, ephSay: ephSay, ephCheck: ephCheck, ephLook: ephLook, bmpPhoneCheck: bmpPhoneCheck, phoneShapeWhy: phoneShapeWhy, renderEphones: renderEphones, acctToggle: acctToggle, eRemAdd: eRemAdd, eRemDel: eRemDel, renderEReminders: renderEReminders, custNameWhy: custNameWhy, custNameOK: custNameOK, custBumper: custBumper, custBumperSave: custBumperSave, custBumperSkip: custBumperSkip, addrType: addrType };
 }
 const STORES = require('./stores');
 const SHOP = require('./shop');
 const adminM = require('./admin');
 const custAggM = require('../aggregates/customers');
-const FORM_TEXT = { first: 60, last: 60, business: 100, email: 120, attn: 80, route: 60, address: 200, routeNotes: 500, billTo: 64, noTextReason: 60, importNote: 200 };
+const FORM_TEXT = { first: 60, last: 60, business: 100, email: 300  , attn: 80, route: 60, address: 200, routeNotes: 500, billTo: 64, spotId: 40  , noTextReason: 60, importNote: 200 };
 const FORM_BOOL = ['isBusiness', 'noText', 'alwaysPickup', 'isAccount', 'statementOnly', 'noRushCharge', 'billMonthly', 'imported', 'stmtMail', 'noPhone'];
 const PREFS = ['starch', 'pants', 'spotting', 'shirt', 'jeans', 'starchSplit'];
 /* @customer @port */
@@ -383,7 +397,7 @@ function v1FormCust(c) {
   const x = { id: c.id, first: c.first || '', last: c.last || '', business: c.business || '', isBusiness: !!c.isBusiness, email: c.email || '', phone: prim ? prim.number : '', phones: ph,
     mainStore: (c.store == null || c.store === '' || !isFinite(Number(c.store))) ? null : Number(c.store), prefs: Object.assign({}, c.prefs || {}), reminders: (c.reminders || []).slice(), reminder: (c.reminders || []).join('\n\n'),
     attn: c.attn || '', route: c.route || '', address: c.address || '', routeNotes: c.routeNotes || '', stop: c.stop || 0, alwaysPickup: !!c.alwaysPickup, noPhone: !!c.noPhone, noText: !!c.noText, noTextReason: c.noTextReason || '',
-    isAccount: !!c.isAccount, billTo: c.billTo || '', statementOnly: !!c.statementOnly, stmtMail: !!c.stmtMail, noRushCharge: !!c.noRushCharge, billMonthly: !!c.billMonthly, balance: 0, credit: 0,
+    isAccount: !!c.isAccount, billTo: c.billTo || '', spotId: c.spotId || '', textsOk: (c.textsOk || []).slice()  , statementOnly: !!c.statementOnly, stmtMail: !!c.stmtMail, noRushCharge: !!c.noRushCharge, billMonthly: !!c.billMonthly, balance: 0, credit: 0,
     imported: !!c.imported, importNote: c.importNote || '', needsCard: !!c.needsCard, cardHint: c.cardHint || '', cards: [] };
   if (c.accountNo) x.accountNo = c.accountNo; if (c.reviewedAt) x.reviewedAt = c.reviewedAt;
   Object.defineProperty(x, '__rem', { value: { list: JSON.stringify(x.reminders), one: x.reminder }, enumerable: false });
@@ -423,6 +437,8 @@ function kitFor(customers, book, ctx) {
       if (!old) { const p = { custId: x.id }; Object.keys(now).forEach(function (key) { const v = now[key]; if (v === '' || v === false || v === 0 || (Array.isArray(v) && !v.length) || (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) return; p[key] = v; }); if (!p.phones) p.phones = []; facts.push({ type: 'customer.created', key: x.id, payload: p }); was[x.id] = now; return; }
       const set = {}; Object.keys(now).forEach(function (key) { if (JSON.stringify(now[key]) !== JSON.stringify(old[key] == null ? (typeof now[key] === 'boolean' ? false : (Array.isArray(now[key]) ? [] : (typeof now[key] === 'object' ? {} : (typeof now[key] === 'number' ? 0 : '')))) : old[key])) set[key] = now[key]; });
       if (set.accountNo === 0) delete set.accountNo;
+      const nm = function (y) { return String((y && ((y.isBusiness && y.business) || ((y.first || '') + ' ' + (y.last || '')).trim() || y.business)) || '—'); }, payer = function (id) { return id ? 'bills to ' + nm(cs.filter(function (y) { return y.id === id; })[0] || { business: id }) : 'pays for themselves'; }, own = function (key, type, words) { if (!(key in set)) return; const one = {}; one[key] = set[key]; delete set[key]; facts.push({ type: 'customer.edited', key: x.id, payload: { custId: x.id, set: one, log: { type: type, detail: (nm(x) + ' · ' + words(old[key]) + ' → ' + words(one[key])).slice(0, 300) } } }); };
+      own('billTo', 'Joint billing', payer); own('spotId', 'Account # on the statement', function (s) { return s ? '“' + s + '”' : 'their permanent number'; }); was[x.id] = now;
       if (Object.keys(set).length) { facts.push({ type: 'customer.edited', key: x.id, payload: { custId: x.id, set: set } }); was[x.id] = now; }
     });
     return facts;
@@ -432,7 +448,7 @@ function kitFor(customers, book, ctx) {
     modal: c0.modal, closeModal: c0.closeModal, toast: c0.toast, uid: c0.uid, can: c0.can, isOwner: c0.isOwner, empName: c0.empName, homeStore: c0.homeStore,
     pickCustomer: function (id) { newId = id; if (c0.done) c0.done(changes(), id); }, go: function () { if (c0.done) c0.done(changes(), null); },
     syncOn: c0.syncOn, fetch: c0.fetch, SYNC: c0.SYNC, hubKey: c0.hubKey,
-    phoneLookup: c0.phoneLookup, autoCheckLines: c0.autoCheckLines,
+    textsOk: c0.textsOk,     phoneLookup: c0.phoneLookup, autoCheckLines: c0.autoCheckLines,
     printBagTag: function (id) { if (c0.done) c0.done(changes(), id); if (c0.printBagTag) c0.printBagTag(id); },
     customerCard: function (id) { if (c0.done) c0.done(changes(), id); },
     addCardOnFile: function () { if (c0.toast) c0.toast('💳 Add the card from the customer card — 💳 Cards on file'); } });

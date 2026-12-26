@@ -67,7 +67,7 @@ if cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile && systemctl is-active -
 else mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; systemctl enable -q caddy
   for i in 1 2 3; do   # just installed, it may still be starting: a restart in that moment can fail
     if timeout 90 systemctl restart caddy; then break; fi
-    if [ $i = 3 ]; then journalctl -u caddy -n 20 --no-pager; stop "Caddy did not start (its last words are above). The hub itself is running"; fi
+    if [ $i = 3 ]; then journalctl -u caddy -n 20 --no-pager; echo "Programs that hold the web ports (80 and 443) now:"; ss -Htlnp '( sport = :80 or sport = :443 )' || true; stop "Caddy did not start (its last words are above). The hub itself is running"; fi
     say "Caddy did not start yet, trying again"; sleep 5; systemctl reset-failed caddy || true
   done
 fi

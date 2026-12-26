@@ -111,12 +111,12 @@ function adminGraphs(){ if(!can('reports')){ denyMsg(); return ''; }
     var dt=new Date(ts); hrHist[dt.getHours()]=(hrHist[dt.getHours()]||0)+1;
     (o.lines||[]).forEach(function(l){ var pi=l.priceId?priceItem(l.priceId):null; if(pi) items[pi.name]=(items[pi.name]||0)+1; var st=pieceStation(l); if(st) stations[st]++; }); });
   Object.keys(firstOrder).forEach(function(cid){ if(inRange(firstOrder[cid])){ var dk=dayOf(firstOrder[cid]); newDay[dk]=(newDay[dk]||0)+1; } });
-  var labor={}; (DB.timeclock||[]).forEach(function(t){ if(!t||t.voided||!t.in) return; if(!inRange(t.in)) return; var dk=dayOf(t.in); labor[dk]=(labor[dk]||0)+((t.out||Date.now())-t.in)/3600000; });
+  var labor={}; (DB.timeclock||[]).forEach(function(t){ if(!t||t.voided||!t.in) return; if(!inRange(t.in)) return; var dk=dayOf(t.in); labor[dk]=(labor[dk]||0)+((t.out||((DB.employees||[]).some(function(e){ return e.id===t.empId&&e.active===false; })?t.in:Date.now())  )-t.in)/3600000; });
   var mk=function(map,round){ return dayKeys.map(function(k){ var v=map[k]||0; return {l:lbl(k), v:round?Math.round(v*10)/10:Math.round(v)}; }); };
   var topN=function(map,n,moneyv){ return Object.keys(map).map(function(k){ return {l:k, v:moneyv?Math.round(map[k]*100)/100:map[k]}; }).sort(function(a,b){ return b.v-a.v; }).slice(0,n); };
   var gstore=state.params.gstore||'all';
-  var DAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], prodWd={}; STORES.plantDays.forEach(function(d){ prodWd[d]=0; });
-  (DB.batches||[]).forEach(function(b){ if(!b||b.status==='merged') return; if(!inRange(b.closedAt||0)) return; var ed=b.expectedDay; if(!ed) return; var wday=new Date(ed+'T12:00:00').getDay(); if(prodWd[wday]==null) return; prodWd[wday]+=((b.counts||{}).total||0); });
+  var DAY3=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], prodWd={}, ownPD=S().plantDays||null; (ownPD||STORES.plantDays).forEach(function(d){ prodWd[d]=0; });
+  (DB.batches||[]).forEach(function(b){ if(!b||b.status==='merged') return; if(!inRange(b.closedAt||0)) return; var ed=b.expectedDay; if(!ed) return; var wday=new Date(ed+'T12:00:00').getDay(); if(prodWd[wday]==null){ if(!ownPD) return; prodWd[wday]=0; } prodWd[wday]+=((b.counts||{}).total||0); });
   var detDay={};
   (DB.orders||[]).forEach(function(o){ if(!o||o.status==='Void'||o.splitFrom) return; if(!inRange(o.createdAt||0)) return; if(gstore!=='all' && String(orderDetailStore(o))!==String(gstore)) return; var n=(o.lines||[]).filter(function(l){ return pieceStation(l); }).length; if(n){ var dk=dayOf(o.createdAt||0); detDay[dk]=(detDay[dk]||0)+n; } });
   var chip=function(n,txt){ return '<span class="chip '+(days===n?'on':'')+'" onclick="go(\'admin\',{tab:\'graphs\',gdays:'+n+',gstore:\''+gstore+'\'})">'+txt+'</span>'; };
@@ -126,7 +126,7 @@ function adminGraphs(){ if(!can('reports')){ denyMsg(); return ''; }
   h+=gBars('📥 Orders taken, by day', mk(ordDay));
   h+=gBars('🧺 Pieces taken in, by day', mk(pcsDay));
   h+=gBars('🎫 Average ticket, by day', dayKeys.map(function(k){ return {l:lbl(k), v:tickN[k]?Math.round(tickSum[k]/tickN[k]):0}; }), {money:true});
-  h+=gBars('🎒 Production commitment — pieces by press day', STORES.plantDays.map(function(d){ return [d,DAY3[d]]; }).map(function(p){ return {l:p[1], v:prodWd[p[0]]||0, c:'#1f7a4d'}; }));
+  h+=gBars('🎒 Production commitment — pieces by press day', Object.keys(prodWd).sort().map(function(d){ return [d,DAY3[d]]; }).map(function(p){ return {l:p[1], v:prodWd[p[0]]||0, c:'#1f7a4d'}; }));
   h+=gBars('🕐 When orders walk in — by hour', Object.keys(hrHist).sort(function(a,b){return a-b;}).map(function(hh){ return {l:(hh%12||12)+(hh<12?'a':'p'), v:hrHist[hh]}; }));
   h+=gBars('🆕 First-time customers, by day', mk(newDay), {});
   h+=gBars('⏱ Labor hours on the clock, by day', mk(labor,true));
@@ -141,7 +141,7 @@ function adminGraphs(){ if(!can('reports')){ denyMsg(); return ''; }
   var _stName=(gstore==='all')?'all stores':String(((storeById(Number(gstore))||{}).name||('store '+gstore))).split('–').pop().trim();
   h+='<div style="margin-top:10px">'+gBars('🧵 Pieces detailed, by day — '+esc(_stName), mk(detDay), {})+
      '<div class="row" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap"><span class="muted" style="font-size:12px">Store:</span>'+gschip('all','All stores')+STORES.counterIds.map(function(id){ return gschip(String(id),STORES.name(id)); }).join('')+'</div></div>';
-  h+='<p class="muted" style="font-size:11.5px;margin-top:8px">Production commitment counts each closed group’s pieces on the press day it’s committed to ('+STORES.plantDays.map(function(d){ return DAY3[d]; }).join('/')+'). Pieces detailed counts garments given an item type, by the day taken in, for the chosen store. Register slices are recorded payments. Average ticket asks computeTotals — the same math the counter uses. Hover any bar for the exact number.</p>';
+  h+='<p class="muted" style="font-size:11.5px;margin-top:8px">Production commitment counts each closed group’s pieces on the press day it’s committed to ('+Object.keys(prodWd).sort().map(function(d){ return DAY3[d]; }).join('/')+'). Pieces detailed counts garments given an item type, by the day taken in, for the chosen store. Register slices are recorded payments. Average ticket asks computeTotals — the same math the counter uses. Hover any bar for the exact number.</p>';
   return h; }
   return { adminGraphs: adminGraphs };
 }
@@ -152,8 +152,8 @@ function kitFor(v, till, punches, ctx) {
   const c0 = ctx || {}, book = v.pricebook || {};
   const byId = function (a, b) { const x = String(a && a.id), y = String(b && b.id); return x < y ? -1 : (x > y ? 1 : 0); };
   const os = (v.orders || []).map(function (o) { const x = routeM.v1Order(o, v.money); x.pieceCount = (o.lines && o.lines.length) || o.pieces || 0; if (o.splitFrom) x.splitFrom = o.splitFrom; return x; }).sort(byId), oById = Object.create(null); os.forEach(function (o) { oById[o.id] = o; });
-  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }) };
-  return kit({ DB: { payments: reportsM.v1Payments(till, v.money, oById).slice().sort(byId), orders: os, timeclock: payrollM.v1Timeclock(punches, v.clock), batches: JSON.parse(JSON.stringify(c0.batches || [])), customers: (v.customers || []).map(function (c) { return routeM.v1Cust(c, v.money); }).filter(Boolean).sort(byId), prices: (book.items || []).map(adminM.v1Item) },
+  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }), plantDays: book.plantDays || null };
+  return kit({ DB: { payments: reportsM.v1Payments(till, v.money, oById).slice().sort(byId), orders: os, timeclock: payrollM.v1Timeclock(punches, v.clock), employees: (v.staff && v.staff.employees) || []  , batches: JSON.parse(JSON.stringify(c0.batches || [])), customers: (v.customers || []).map(function (c) { return routeM.v1Cust(c, v.money); }).filter(Boolean).sort(byId), prices: (book.items || []).map(adminM.v1Item) },
     S: function () { return settings; }, state: { params: c0.params || {} }, can: c0.can || function () { return true; }, denyMsg: c0.denyMsg });
 }
 module.exports = { kit: kit, kitFor: kitFor };

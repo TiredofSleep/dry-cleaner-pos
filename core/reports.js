@@ -402,6 +402,7 @@ function v1Settings(book) {
   const b = book || {};
   const s = { stores: Object.keys(b.stores || {}).map(function (k) { const x = b.stores[k], y = { id: Number(x.storeId), name: x.name, tax: x.taxRate }; if (x.zip != null) y.zip = x.zip; if (x.parentStore != null) y.parentStore = Number(x.parentStore); return y; }) };
   ['billingDay', 'reminderDays', 'storageDays', 'storagePct', 'taxFiled', 'taxFiledAs'].forEach(function (k) { if (b[k] != null) s[k] = JSON.parse(JSON.stringify(b[k])); });
+  ['reminderDays', 'storageDays'].forEach(function (k) { if (Array.isArray(s[k]) && !s[k].length) s[k] = require('./uncollected').STANDARD[k].slice(); });
   return s;
 }
 /* @report @port */

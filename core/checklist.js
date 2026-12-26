@@ -129,7 +129,7 @@ function editTask(id){ const t=id?DB.checklist.find(x=>x.id===id):{text:'',days:
   const arr=Array.isArray(t.days); const mode=arr?'days':t.days; const sel=arr?t.days:[];
   const dayChips=WD.map(d=>'<label style="display:inline-flex;align-items:center;gap:4px;margin:0 10px 6px 0"><input type="checkbox" class="wdchk" value="'+d+'" '+(sel.includes(d)?'checked':'')+' style="width:auto"> '+d+'</label>').join('');
   const tstore=(t.store==null?'all':t.store);
-  const storeOpts='<option value="all" '+(tstore==='all'?'selected':'')+'>All stores</option>'+(S().stores||[]).map(function(s){return '<option value="'+s.id+'" '+(tstore==s.id?'selected':'')+'>'+esc(s.name)+'</option>';}).join('');
+  const storeOpts='<option value="all" '+(tstore==='all'?'selected':'')+'>All stores</option>'+(S().stores||[]).filter(function(s){ return !s.retired||tstore==s.id; }).map(function(s){return '<option value="'+s.id+'" '+(tstore==s.id?'selected':'')+'>'+esc(s.name)+'</option>';}).join('');
   modal('<h2>'+(id?'Edit':'Add')+' task</h2>'+
     '<label>Task</label><input id="tkt" value="'+esc(t.text)+'" placeholder="e.g. Empty lint traps">'+
     '<label>Store</label><select id="tkstore">'+storeOpts+'</select>'+

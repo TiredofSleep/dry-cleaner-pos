@@ -13,7 +13,7 @@ function holidaysForYear(y){
   return [ {name:"New Year's Day",d:new Date(y,0,1)}, {name:"July 4th",d:new Date(y,6,4)}, {name:"Labor Day",d:nth(8,1,1)}, {name:"Thanksgiving",d:nth(10,4,4)}, {name:"Christmas",d:new Date(y,11,25)} ];
 }
 /* @payroll @timeclock @order — is the shop closed this date */
-function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear());
+function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear()); var op=(S().holidays||{}).open||[]; if(op.length){ var _oi=isoLocal(d); if(op.some(function(x){ return x&&x.date===_oi; })) hs=[]; }
   for(var i=0;i<hs.length;i++){ var h=hs[i]; if(h.d.getMonth()===mo && h.d.getDate()===da) return true; if(h.name==='Thanksgiving'){ var fri=new Date(h.d); fri.setDate(fri.getDate()+1); if(fri.getMonth()===mo && fri.getDate()===da) return true; } } return !!holidayClosedOn(d); }
 /* @order @store @settings */
 function holidayClosedOn(d){ var h=S().holidays, c=(h&&h.closed)||[], iso=isoLocal(new Date(d)); for(var i=0;i<c.length;i++){ if(c[i]&&c[i].date===iso) return c[i]; } return null; }
@@ -28,11 +28,11 @@ function isPlantStore(storeId){ var s=storeById(storeId); return STORES.isPlant(
 var PLANT_CLOSED_DOW=STORES.plantClosed;
 var STORE_CLOSED_DOW=STORES.closedById;
 /* @order @store — the weekdays THIS store is closed for pickup */
-function storeClosedDow(storeId){ if(isPlantStore(storeId)) return PLANT_CLOSED_DOW; return STORE_CLOSED_DOW[storeId]||[]; }
+function storeClosedDow(storeId){ var _s=storeById(storeId); if(_s&&Array.isArray(_s.closed)) return _s.closed;     if(isPlantStore(storeId)) return PLANT_CLOSED_DOW; return STORE_CLOSED_DOW[storeId]||[]; }
 /* @order @store — is this store closed on this date, for ANY reason */
 function isStoreClosedDay(d,storeId){ d=new Date(d); return isClosedDay(d) || storeClosedDow(storeId).indexOf(d.getDay())>=0; }
 /* @order @store — the default promise */
-function promiseDefault(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays||7)); return promiseOpenISO(holidayDueFloor(isoLocal(d),storeId), storeId); }
+function promiseDefault(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays==null?7:S().promiseDays)); return promiseOpenISO(holidayDueFloor(isoLocal(d),storeId), storeId); }
 /* @order @store — no promise may land on a day the shop is closed */
 function promiseClosedName(iso,storeId){ if(!iso) return ''; var d=new Date(iso+'T12:00:00');
   if(isClosedDay(d)){ var hs=holidaysForYear(d.getFullYear()); for(var i=0;i<hs.length;i++){ if(hs[i].d.getMonth()===d.getMonth()&&hs[i].d.getDate()===d.getDate()) return hs[i].name; } var _hc=holidayClosedOn(d); return (_hc&&_hc.name)||'a closed day'; }
@@ -70,7 +70,7 @@ function detailPromiseBox(o,c){
   var _isRoute=custIsRoute(c);
   return '<div style="background:#f6f9fd;border:1px solid #cdd8e6;border-radius:8px;padding:8px 10px;margin:6px 0"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>📅 Promise / ready</b>'+
     '<input id="dpromise" type="date" value="'+esc(o.promise||'')+'" onchange="setDetailPromise(\''+o.id+'\',this.value)" style="font-size:15px;padding:6px">'+
-    '<span class="muted" style="font-size:13px">'+esc(fmtDayDate(o.promise))+'</span>'+
+    '<span class="muted" style="font-size:13px">'+(o.promise?esc(fmtDayDate(o.promise)):'no date yet')+'</span>'+
     (_isRoute?' <span class="pill asm">🚚 Route delivers Wednesdays</span>':'')+'</div>'+
     (_isRoute?'<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">'+routeWedButtons(o.id)+'</div>':'')+'</div>';
 }
@@ -97,14 +97,15 @@ function kitFor(v, ctx) {
   const orders = (v && v.orders) || [], customers = (v && v.customers) || [], seen = Object.create(null);
   const order = function (id) { if (seen[id]) return seen[id].o; const o2 = orders.filter(function (o) { return o.id === id; })[0]; if (!o2 || o2.voided) return null; const x = v1PdOrder(o2); seen[id] = { o: x, was: x.promise }; return x; };
   const cust = function (id) { return v1PdCust(customers.filter(function (c) { return c.id === id; })[0]); };
-  let said = null;
+  let said = null, typed = '';
   const saveDB = function () { Object.keys(seen).forEach(function (id) { const s = seen[id]; if (s.o._t !== 0) return; delete s.o._t;
-    const p = s.o.promise, was = s.was; s.was = p; if (c0.record) c0.record(id, p, (was && was !== p) ? was : null); }); };
+    const p = s.o.promise, was = s.was; s.was = p; if (c0.record) c0.record(id, p, (was && was !== p) ? was : null); if (typed && c0.moved && typed >= k.todayISO()) c0.moved(id, typed, p, k.promiseClosedName(typed, s.o.storeId)); }); };
   const k = kit({ S: function () { return settings; }, order: order, cust: cust, saveDB: saveDB, closeModal: c0.closeModal, go: c0.go,
     toast: function (m) { if (said) said.push(String(m)); else if (c0.toast) c0.toast(String(m)); } });
   return {
     today: k.todayISO,
-    setPromise: function (oid, date, stay) { said = []; try { k.setDetailPromise(oid, date, stay); } finally { const m = said; said = null; if (m.length && c0.toast) c0.toast(m.join(' · ')); } },
+    setPromise: function (oid, date, stay) { said = []; typed = String(date || ''); try { k.setDetailPromise(oid, date, stay); } finally { const m = said; said = null; typed = ''; if (m.length && c0.toast) c0.toast(m.join(' · ')); } },
+    put: function (oid, date, was, how) { return c0.record ? c0.record(oid, date, was || null, how) : false; },
     isRoute: function (oid) { return k.orderIsRoute(order(oid)); },
     wedChips: function (oid, stay) { return k.routeWedButtons(oid, stay); },
     askHelp: function (oid) { const o = order(oid); return o ? k.orderPromiseHelp(o, k.orderIsRoute(o), oid) : ''; },

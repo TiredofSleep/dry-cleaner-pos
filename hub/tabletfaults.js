@@ -54,17 +54,17 @@ function callOutcome(dir, a) {
 function sayTabletError(station, n, screen) {
   return 'Tablet "' + station + '" hit a kind of error it had not hit before today' + (screen ? ', on its ' + screen + ' screen' : '') + '.' +
     (n > 1 ? ' That makes ' + n + ' new kinds of error on this tablet today.' : '') +
-    ' Staff there may have seen "Something on this screen did not finish". What happened is listed in Admin → Devices → 🩹 Errors (no customer details are copied here). If staff say something is not working, or it keeps coming back, tell Claude.';
+    ' Staff there may have seen "Something on this screen did not finish". What happened is listed in Admin → Devices → 🩹 Errors (no customer details are copied here). If staff say something is not working, or it keeps coming back, close Chrome on that tablet all the way and open it again. The steps are below.';
 }
 /* @sync @hub — the words for a tablet whose syncs keep failing */
 function sayTabletSync(station, mins, out, inn, trouble) {
   const what = out && inn ? 'Work recorded on it is not reaching the other tablets, and it is not getting theirs.' : out ? 'Work recorded on it is not reaching the other tablets.' : 'It is not getting the work recorded on the other tablets, so what it shows may be out of date.';
   return 'Tablet "' + station + '" has not been able to sync with the hub for ' + mins + ' minutes, though it keeps trying (' + (TROUBLE_WORDS[trouble] || TROUBLE_WORDS.refused) + '). ' + what +
-    ' Nothing on it is lost: it keeps its work until the hub takes it. Reload the page on that tablet and check its Wi-Fi; if it was replaced or retired, a manager sets it up again (Admin → Devices). If it does not clear, tell Claude.';
+    ' Nothing on it is lost: it keeps its work until the hub takes it. Reload the page on that tablet and check its Wi-Fi; if it was replaced or retired, a manager sets it up again (Admin → Devices). If it does not clear: the steps are below.';
 }
 /* @sync @hub — the words for a tablet that stays behind */
 function sayTabletBehind(station, mins, n, limit) {
-  return 'Tablet "' + station + '" has been more than ' + limit + ' changes behind the hub for ' + mins + ' minutes (' + n + ' behind at its last sync), though it keeps syncing. What staff see on it may be out of date — an order, payment or punch recorded on another tablet may not show there yet. Reloading the page on that tablet usually fixes it; if it does not, tell Claude.';
+  return 'Tablet "' + station + '" has been more than ' + limit + ' changes behind the hub for ' + mins + ' minutes (' + n + ' behind at its last sync), though it keeps syncing. What staff see on it may be out of date — an order, payment or punch recorded on another tablet may not show there yet. Reloading the page on that tablet usually fixes it; if it does not, close Chrome all the way and open it again. The steps are below.';
 }
 
 /* @hub @watchdog @sync @station — THE WATCH for one hub */

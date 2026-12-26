@@ -5,10 +5,11 @@ function kit(env) {
 /* @report — how many whole days an order has been ready */
 function daysSinceReady(o){ return Math.floor((Date.now()-(o.readyAt||o.createdAt))/86400000); }
 /* @sms @render — the uncollected-order reminder's words */
-function smsReminderBody(c, o, days){ return SHOP.NAME+': Reminder '+smsGreetName(c)+' - order '+o.number+' has been ready '+days+' days. Please pick up when you can. Thank you! Reply STOP to opt out.'; }
+function smsReminderBody(c, o, days){ if(TW.own(S(),'reminder')) return TW.remind(S(),{name:smsGreetName(c),order:o.number,days:days},S().storagePct==null?10:S().storagePct);
+  return SHOP.NAME+': Reminder '+smsGreetName(c)+' - order '+o.number+' has been ready '+days+' days. Please pick up when you can. Thank you! Reply STOP to opt out.'; }
 /* @money @collections — Run reminders */
 function runReminders(){
-  const rd=S().reminderDays||[7,14,28,60,90], sd=S().storageDays||[60,90], pct=S().storagePct==null?10:S().storagePct;
+  const rd=S().reminderDays||STANDARD.reminderDays, sd=S().storageDays||STANDARD.storageDays, pct=S().storagePct==null?10:S().storagePct;
   let texts=0, charges=0; var _remCust={};
   DB.orders.filter(o=>['Ready','Racked'].indexOf(o.status)>=0).forEach(o=>{
     const d=daysSinceReady(o); o.remindersSent=o.remindersSent||[]; o.storageApplied=o.storageApplied||[];
@@ -20,11 +21,13 @@ function runReminders(){
   return { runReminders: runReminders, daysSinceReady: daysSinceReady, smsReminderBody: smsReminderBody };
 }
 const SHOP = require('./shop');
+const TW = require('./textwords');
+const STANDARD = { reminderDays: [7, 14, 28, 60, 90], storageDays: [60, 90] };
 const textsM = require('./texts');
 /* @sms @price @fact @port */
 function kitFor(v, ctx) {
   const c0 = ctx || {}, b = v.pricebook || {}, tk = textsM.kitFor(v.pricebook, v.orders, v.customers, v.money);
-  const settings = {}; if (Array.isArray(b.reminderDays) && b.reminderDays.length) settings.reminderDays = b.reminderDays.slice(); if (Array.isArray(b.storageDays) && b.storageDays.length) settings.storageDays = b.storageDays.slice(); if (b.storagePct != null) settings.storagePct = b.storagePct;
+  const settings = {}; if (Array.isArray(b.reminderDays) && b.reminderDays.length) settings.reminderDays = b.reminderDays.slice(); if (Array.isArray(b.storageDays) && b.storageDays.length) settings.storageDays = b.storageDays.slice(); if (b.storagePct != null) settings.storagePct = b.storagePct; if (b.textWords) settings.textWords = b.textWords;
   const byId = Object.create(null);
   const orders = (v.orders || []).filter(function (o) { return !o.voided; }).map(function (o) {
     const x = tk.v1Order(o); x.readyAt = o.readyAt || null; x.createdAt = o.receivedAt || 0; x.remindersSent = (o.remindersSent || []).slice(); x.storageApplied = (o.storageApplied || []).slice();
@@ -41,4 +44,4 @@ function kitFor(v, ctx) {
     } });
   return k;
 }
-module.exports = { kit: kit, kitFor: kitFor };
+module.exports = { kit: kit, kitFor: kitFor, STANDARD: STANDARD   };

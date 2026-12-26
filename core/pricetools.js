@@ -141,7 +141,7 @@ function repriceFor(v, till, ctx) {
   const reports = require('./reports'), route = require('./route'), c0 = ctx || {};
   const src = (v.orders || []).filter(function (o) { return o.status !== 'split'; }), os = src.map(function (o) { return reports.v1OrderR(o, v.money); }), oById = Object.create(null);
   const ask = Object.create(null); ((v.pricebook && v.pricebook.items) || []).forEach(function (it) { if (it.askPrice) ask[it.itemId] = 1; });
-  src.forEach(function (o, n) { (o.lines || []).forEach(function (l, i) { if (c0.isWF && c0.isWF(o, l) && os[n].lines[i]) os[n].lines[i].wf = true; if (l.priceId && ask[l.priceId] && os[n].lines[i]) delete os[n].lines[i].priceId; }); oById[o.id] = os[n]; });
+  src.forEach(function (o, n) { (o.lines || []).forEach(function (l, i) { if (c0.isWF && c0.isWF(o, l) && os[n].lines[i]) os[n].lines[i].wf = true; if (l.priceId && ask[l.priceId] && os[n].lines[i]) delete os[n].lines[i].priceId; if (Number.isInteger(l.typedWas) && os[n].lines[i]) delete os[n].lines[i].priceId;   }); oById[o.id] = os[n]; });
   const cs = Object.create(null); (v.customers || []).forEach(function (c) { cs[c.id] = route.v1Cust(c, v.money); });
   const settings = reports.v1Settings(v.pricebook), before = os.map(function (o) { return (o.lines || []).map(function (l) { return l.price; }); });
   const k = kit({ DB: { orders: os, payments: reports.v1Payments(till, v.money, oById), prices: ((v.pricebook && v.pricebook.items) || []).map(admin.v1Item) }, S: function () { return settings; }, cust: function (id) { return cs[id] || null; },

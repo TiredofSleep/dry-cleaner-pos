@@ -71,7 +71,7 @@ function billingFor(o) {
     if (!o.on) return { ran: false, why: 'the automatic work is switched off on the hub (the owner turns it back on)' };
     if (!mailOk()) return { ran: false, why: 'e-mail is switched off on the hub (the owner turns it back on)' };
     if (busy) return { ran: false, why: 'a run is still going' };
-    busy = true;
+    busy = true; const ends = [];
     try {
       let ev = o.events(); const book = need('aggregates/pricebook').fold(ev);
       const started = [], sentBefore = [];
@@ -91,7 +91,8 @@ function billingFor(o) {
       if (book.autoBillMonth) S0.autoBillMonth = book.autoBillMonth; if (book.taxFiled) S0.taxFiled = JSON.parse(J(book.taxFiled)); if (book.statementRun) S0.statementRun = JSON.parse(J(book.statementRun));
       if (lateMonth && S0.autoBillMonth === lateMonth) delete S0.autoBillMonth;
       const KEYS = ['autoBillMonth', 'taxFiled', 'taxFiledAs', 'statementRun'], was = {}; KEYS.forEach(function (key) { was[key] = J(S0[key]); });
-      const saveDB = function () { const set = {}; KEYS.forEach(function (key) { const v = J(S0[key]); if (S0[key] != null && v !== was[key]) { set[key] = JSON.parse(v); was[key] = v; } }); if (Object.keys(set).length) { const cl = o.record('pricebook.settings.set', 'settings', set); if (set.autoBillMonth && o.held && !o.held(cl)) { claimLost = true; lateMonth = set.autoBillMonth; throw new Error('the month\'s claim did not land (the hub store refused it)'); } if (set.autoBillMonth) lateMonth = null; } };   /* @hub @storage */
+      const saveDB = function () { const set = {}; KEYS.forEach(function (key) { const v = J(S0[key]); if (S0[key] != null && v !== was[key]) { set[key] = JSON.parse(v); was[key] = v; } }); if (Object.keys(set).length) { const cl = o.record('pricebook.settings.set', 'settings', set); if (set.autoBillMonth && o.held && !o.held(cl)) { claimLost = true; lateMonth = set.autoBillMonth; throw new Error('the month\'s claim did not land (the hub store refused it)'); } if (set.autoBillMonth) { lateMonth = null; if (o.work && !endWork) { endWork = o.work.begin('billing', 'the run for ' + set.autoBillMonth, true); ends.push(endWork); } } } };   /* @hub @storage */
+      let endWork = null;
       let charge = null, runDone = null, runErr = null, claimLost = false, heldIds = new Set(), heldCardIds = new Set(), hubHeld = Object.create(null);
       const noCharge = function () { const p = Promise.resolve(Object.assign({}, NO_CHARGE)); charge = { then: function (cb) { runDone = p.then(cb).then(null, function (e) { runErr = e; }); return runDone; } }; return charge; };
       /* @card @money — THE MONTHLY AUTO-CHARGE */
@@ -129,7 +130,7 @@ function billingFor(o) {
       sentBefore.forEach(function (c) { log('Statement already sent', ((c.first || '') + ' ' + (c.last || '')).trim() + ' — had this month\'s statement already; not e-mailed a second time'); });
       if (runErr) failed(String((runErr && runErr.message) || runErr).slice(0, 200));
       return { ran: true, month: S0.autoBillMonth, statementRun: S0.statementRun || null, taxFiled: S0.taxFiled || null, alreadySent: sentBefore.length, error: runErr ? String((runErr && runErr.message) || runErr) : undefined };
-    } finally { busy = false; }
+    } finally { busy = false; ends.forEach(function (end) { end(); }); }
   }
   return { check: check, on: !!o.on };
 }

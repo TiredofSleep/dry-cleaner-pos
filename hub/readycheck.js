@@ -52,7 +52,7 @@ async function readyCheckMain(now){
   const sect = (title, note, list) => list.length ? '<h3 style="margin:14px 0 4px">' + esc(title) + ' (' + list.length + ')</h3><p style="color:#555;margin:0 0 4px">' + esc(note) + '</p><ul>' + list.map(r => '<li>' + esc(line(r)) + '</li>').join('') + '</ul>' : '';
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#111">'
     + '<h2 style="margin:0 0 6px">📲 End-of-day ready-text check</h2>'
-    + sect('Never told their clothes are ready', 'Textable customers on the rack with no ready text. This should never happen — the app texts these within about 15 minutes. Something is wrong; ask Claude to look.', never)
+    + sect('Never told their clothes are ready', 'Textable customers on the rack with no ready text. This should never happen — the app texts these within about 15 minutes. Call them, then look at Admin → Integrations: Texting must say ON.', never)
     + sect('Call these — no textable number', 'Racked today; the customer has no number that can take a text (landline, opted out, or none on file).', call)
     + sect('Stuck bags', 'Finished and racked, but waiting 3+ days for another bag of the same drop-off — that bag is probably lost in the building or never scanned. Its text goes out when it is found.', stuck)
     + '<p style="color:#777;font-size:12px;margin-top:16px">You only get this email when somebody is on one of these lists. Nothing was sent to any customer.</p></div>';

@@ -105,7 +105,7 @@ function bagDetailAsk(cid, ex){
     '</div></div>');
 }
 /* @store — the phone number a customer should see for a store */
-function storePhone(id){ return STORES.phone(id); }
+function storePhone(id){ return STORES.phoneIn(S().stores,id); }    
 var TAG_LINES=17;
 /* @bag @print — the words on a durable bag tag, always TAG_LINES lines of at most W characters */
 function bagTagText(c,W){
@@ -161,6 +161,7 @@ function createExpressBag(cid,opts){ opts=opts||{};
   var _ex=openBagOrder(cid);
   if(_ex && !opts.second){ bagSecondAsk(cid,_ex,'create'); return; }
   if(!c.mainStore){ toast('🏪 This customer has no main store — open their card, pick their store and Save, then take the bag'); return; }
+  var _ms=storeById(c.mainStore); if(_ms&&_ms.retired){ toast('🏪 '+_ms.name+' is closed — open their card, pick the store they use now and Save, then take the bag'); return; }
   let _hbStore=c.mainStore;
   const num=genOrderNumber(_hbStore);
   var _qe=document.getElementById('qcm'); var _cm=(_qe && typeof _qe.value==='string')?String(_qe.value).trim():'';
@@ -176,7 +177,7 @@ function createExpressBag(cid,opts){ opts=opts||{};
   logEvent('Happy Bag', num+' · '+c.first+' '+c.last+(opts.second?' — SECOND open bag, confirmed at the counter':'')+(_isRush?' · RUSH':'')+(_cm?' (uncounted, ticket printed — comment: '+_cm+')':' (uncounted, no ticket)'));
   if(_cm){ try{ printText(receiptText(o,c,null,true),'receipt',o.storeId,''); }catch(e){} }
   if(window.__quickKey){ document.removeEventListener('keydown',window.__quickKey); window.__quickKey=null; }
-  var _nt=custNotify(c,'dropoff-express',SHOP.NAME+': Got your Happy Bag, '+smsGreetName(c)+'! We\'ll count and process it, ready by '+require('./usdates').usDay(o.promise)+'. We\'ll text you when it\'s done - thank you!',{custId:cid});
+  var _nt=custNotify(c,'dropoff-express',TW.own(S(),'happybag')?TW.fill(TW.own(S(),'happybag'),{name:smsGreetName(c),day:require('./usdates').usDay(o.promise)})  :SHOP.NAME+': Got your Happy Bag, '+smsGreetName(c)+'! We\'ll count and process it, ready by '+require('./usdates').usDay(o.promise)+'. We\'ll text you when it\'s done - thank you!',{custId:cid});
   var _rd=typeof env.pickupOffer==='function'?env.pickupOffer(cid):null;
   modal('<div style="text-align:center"><div style="font-size:38px">📦</div><h2>'+(_isRush?'⚡ RUSH · ':'')+'Happy Bag logged</h2><p class="muted">'+esc(c.first+' '+c.last)+' · '+num+' · ready '+require('./usdates').usDay(o.promise)+'</p><p>'+(_cm?'🖨 Ticket printed — it carries your comment.':'No ticket printed.')+' 📲 '+(_nt.sent?'Text sent to '+esc(c.first):'No text — '+esc(_nt.reason))+'.</p>'+(_rd?'<p style="font-size:17px">🛎 '+esc(c.first)+' already has <b>'+_rd.orders+' order'+(_rd.orders>1?'s':'')+' ready</b> ('+_rd.pieces+' pcs · '+esc(_rd.due)+').</p>':'')+'</div><div class="row mid">'+(_rd?'<button class="btn green big" onclick="closeModal();quickCloseNav();go(\'pickup\',{customerId:'+jsArg(cid)+'})">🛎 Run pickup ▶ <small>F12</small></button><button class="btn gray" onclick="closeModal();go(\'home\')">Not now</button>':'<button class="btn gray" onclick="closeModal();go(\'home\')">🏠 Done</button>')+'</div>');
 }
@@ -229,6 +230,7 @@ function quickNavScan(q){
 }
   return { custName: custName, custListLabel: custListLabel, starchLabel: starchLabel, bagNoFor: bagNoFor, bagCodeFor: bagCodeFor, matchBagCode: matchBagCode, openBagOrder: openBagOrder, bagToDetail: bagToDetail, bagDetailNext: bagDetailNext, bagDetailAsk: bagDetailAsk, storePhone: storePhone, bagTagText: bagTagText, printBagTag: printBagTag, createExpressBag: createExpressBag, bagSecondAsk: bagSecondAsk, bagSecondGo: bagSecondGo, quickNavBag: quickNavBag, searchScanBag: searchScanBag, quickNavScan: quickNavScan };
 }
+const TW = require('./textwords');
 const SHOP = require('./shop');
 const STORES = require('./stores');
 const quickM = require('./quick'), printM = require('./print'), routeM = require('./route'), adminM = require('./admin'), searchM = require('./search'), VERSES = require('./verses'), prefsM = require('./prefs');
@@ -248,7 +250,7 @@ function v1BagOrder(o, money) {
 /* @bag @fact @port */
 function kitFor(v, ctx) {
   const c0 = ctx || {}, book = (v && v.pricebook) || {}, home = Number(c0.store || 1), W = c0.window || {};
-  const settings = { stores: Object.keys(book.stores || {}).map(function (k) { return adminM.v1Store(book.stores[k]); }), promiseDays: book.promiseDays == null ? 7 : book.promiseDays };
+  const settings = { stores: Object.keys(book.stores || {}).map(function (k) { return adminM.v1Store(book.stores[k]); }), promiseDays: book.promiseDays == null ? 7 : book.promiseDays, textWords: book.textWords || null   };
   if (book.print) settings.print = book.print; if (book.bibleVerse != null) settings.bibleVerse = book.bibleVerse;
   const qk = quickM.kitFor(book, v.customers, { store: home }), pk = printM.kitFor(book, v.customers, null, { cards: v.cards });
   const cs = (v.customers || []).map(v1BagCust).filter(Boolean), DB = { customers: cs, orders: (v.orders || []).map(function (o) { return v1BagOrder(o, v.money); }) };

@@ -19,7 +19,7 @@ function grantsFor(o) {
     if (file) { try { const t = fs.readFileSync(file, 'utf8').trim(); if (/^[0-9a-f]{64}$/.test(t)) { secret = Buffer.from(t, 'hex'); return secret; } } catch (e) { if (!e || e.code !== 'ENOENT') unreadable = String((e && e.code) || 'error'); } }
     const s = crypto.randomBytes(32);
     if (unreadable) {
-      if (o.alert) { try { o.alert({ key: 'pin-grant-key-unreadable:' + new Date(now()).toISOString().slice(0, 10), kind: 'hub-step', note: '🔑 The hub cannot read its PIN pass key (pin-grant.key: ' + unreadable + ') — it was NOT made again over the old one. Until it is fixed, PIN passes last only until the hub restarts, so staff may be asked for their PIN again. Fix on the server: chown dcpos:dcpos /opt/dcpos/data/pin-grant.key, then systemctl restart dcpos-hub (tell Claude).' }); } catch (e) {   } }
+      if (o.alert) { try { o.alert({ key: 'pin-grant-key-unreadable:' + new Date(now()).toISOString().slice(0, 10), kind: 'hub-step', note: '🔑 The hub cannot read its PIN pass key (pin-grant.key: ' + unreadable + ') — it was NOT made again over the old one. Until it is fixed, PIN passes last only until the hub restarts, so staff may be asked for their PIN again. Fix on the server: chown dcpos:dcpos /opt/dcpos/data/pin-grant.key, then systemctl restart dcpos-hub. The steps are below.' }); } catch (e) {   } }
       secret = s; return secret;
     }
     if (file) { try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, s.toString('hex') + '\n', { mode: 0o600 }); } catch (e) {} }

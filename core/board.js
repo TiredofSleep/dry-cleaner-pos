@@ -109,7 +109,7 @@ function shelfHtml(items, ctx) {
     return '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px">📄 <b>' + bdEsc(it.title) + '</b> <span class="muted">' + bdEsc(it.name) + '</span>' +
       ' <button class="back" data-act="sh-open" data-id="' + bdEsc(it.fileId) + '">Open</button> <button class="go" data-act="sh-print" data-id="' + bdEsc(it.fileId) + '">🖨 Print</button>' +
       (!adm ? '' : armed ? ' <button class="danger" data-act="sh-remove" data-id="' + bdEsc(it.id) + '" data-sure="1">Tap again to take it off</button> <button class="plain" data-act="sh-keep">Keep it</button>' :
-        ' <button class="plain" data-act="sh-remove" data-id="' + bdEsc(it.id) + '">Take off</button>') + '</div>';
+        ' <button class="plain" data-act="sh-rename" data-id="' + bdEsc(it.id) + '">✏️ Rename</button> <button class="plain" data-act="sh-remove" data-id="' + bdEsc(it.id) + '">Take off</button>') + '</div>';
   }).join('');
   const add = !adm ? '' : '<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"><b>➕ Put a file on the shelf</b> <span class="muted">— a PDF or a picture, up to 5 MB; every counter can open and print it until it is taken off</span>' +
     '<div class="row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px"><input id="sh-title" maxlength="80" placeholder="Title — e.g. Storage notice sign" value="' + bdEsc(d.title || '') + '" style="flex:1;min-width:180px">' +

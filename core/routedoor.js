@@ -261,7 +261,7 @@ function routeTenderDo(cid, how, owed){
 }
 /* @route @money — close a batched route checkout once every order in it has answered */
 function finishRouteBatch(bat){ var c=cust(bat.cid); saveDB();
-  if(bat.count>0){ var _bt=custNotify(c,'delivered',SHOP.NAME+': '+(smsGreetName(c)||'')+', your '+(bat.count===1?'order has':bat.count+' orders have')+' been delivered. Total '+money(bat.total)+'. Thank you!',{custId:bat.cid,quiet:true});
+  if(bat.count>0){ var _bt=custNotify(c,'delivered',TW.own(S(),'delivered')?TW.fill(TW.own(S(),'delivered'),{name:smsGreetName(c),orders:bat.count===1?'order has':bat.count+' orders have',total:money(bat.total)})  :SHOP.NAME+': '+(smsGreetName(c)||'')+', your '+(bat.count===1?'order has':bat.count+' orders have')+' been delivered. Total '+money(bat.total)+'. Thank you!',{custId:bat.cid,quiet:true});
     logEvent(_bt.sent?'Delivery receipt sent':'Delivery receipt NOT texted',(c?(c.email||fmtPhone(c.phone)):'—')+' · '+bat.count+' order(s) '+money(bat.total)+(_bt.sent?'':' — '+_bt.reason)); }
   var _m={card:'💳 charged to card',cash:'💵 Cash',check:'🧾 Check',link:'🔗 card link sent — awaiting payment',none:'✓ nothing was due',account:(c&&c.isAccount?'🧾 on account':'📋 collect later'),declined:'❌ card declined — owed, on the Needs-Collection list',notcharged:'↩️ card NOT charged — owed, on the Needs-Collection list',unclear:'⚠️ card answer lost — held for the office, do NOT charge again'}[bat.cardOutcome||bat.method||'card']||'';
   toast('✅ Delivered '+bat.count+' order'+(bat.count>1?'s':'')+(_m?' · '+_m:''));
@@ -355,12 +355,13 @@ function routeBag(cid, opts){ var c=cust(cid); if(!c) return; opts=opts||{}; try
     if(ex && ex.uncounted && ex.status==='Received' && !(ex.lines||[]).length){ DB.orders=DB.orders.filter(function(x){ return x.id!==c.bagOrderId; }); logEvent('Happy Bag undone', (ex.number||'')+' · '+custListLabel(c)); c.bagPicked=false; c.bagOrderId=null; c._t=hlcNow(); saveDB(); toast('Bag pickup removed'); go('routeStop',{cid:cid}); return; }
     toast('That happy bag is already being processed — leaving it.'); return; }
   if(!c.mainStore){ toast('🏪 '+custName(c)+' has no main store — set it on their card, then take the bag'); return; }
+  var _shut=(S().shutStores||{})[String(c.mainStore)]; if(_shut){ toast('🏪 '+_shut+' is closed — open '+custName(c)+'\'s card, pick the store they use now and Save, then take the bag'); return; }
   var store=c.mainStore; var num=genOrderNumber(store);
   var o={id:uid(),number:num,customerId:cid,storeId:store,rungStore:homeStore(),status:'Received',kind:'express',pieceCount:0,quickCount:0,uncounted:true,pressType:'Happy Bag',promise:(custIsRoute(c)?routePromise(store):promiseDefault(store)),comments:'Happy Bag picked up on route — uncounted, count at plant',orderUpcharges:[],splits:[],paymentStatus:'unpaid',rackLoc:'',rush:false,alterations:false,createdAt:Date.now(),lines:[]};
   if(_note) o.bagNote1074=_note;
   DB.orders.push(o); c.bagPicked=true; c.bagOrderId=o.id; c.needsPickup=false; c.pickupDate=''; c._t=hlcNow();
   logEvent('Happy Bag (route)', num+' · '+custListLabel(c)+' — picked up, uncounted'); routeLogAdd('happybag', cid);
-  custNotify(c,'route-pickup', SHOP.NAME+': We just picked up your laundry, '+smsGreetName(c)+'! We\'ll bring it back clean and text you when it\'s delivered. Thank you!', {custId:cid});
+  custNotify(c,'route-pickup', TW.own(S(),'taken')?TW.fill(TW.own(S(),'taken'),{name:smsGreetName(c)})  :SHOP.NAME+': We just picked up your laundry, '+smsGreetName(c)+'! We\'ll bring it back clean and text you when it\'s delivered. Thank you!', {custId:cid});
   saveDB(); toast('🛍 Happy bag created · '+num+(_note?' · 🔔 reminder on it':'')+' — stop closed'); go('driver'); }
 /* @customer — is this record a place of business—an identity question, deliberately not a billing flag */
 function custIsBiz(c){ return !!(c && (c.isBusiness || String(c.business||'').trim())); }
@@ -995,6 +996,7 @@ function routeHistory(cid){
 }
   return { deliverStopCard: deliverStopCard, deliverChargeCardOnFile: deliverChargeCardOnFile, defaultCard: defaultCard, payCardBrandMask: payCardBrandMask, esc: esc, money: money, fmtDate: fmtDate, custName: custName, orderPieces: orderPieces, PNP_PROMISE: PNP_PROMISE, pnpFollowUpBy: pnpFollowUpBy, pnpFlagForReview: pnpFlagForReview, billsMonthly: billsMonthly, collectionAdd: collectionAdd, finishRouteBatch: finishRouteBatch, routeCheckout: routeCheckout, todayISO: todayISO, fmtDayDate: fmtDayDate, snapToWed: snapToWed, routeWedButtons: routeWedButtons, setDetailPromise: setDetailPromise, routePushWeek: routePushWeek, routeLogAdd: routeLogAdd, routeBagToday: routeBagToday, routeNoPickup: routeNoPickup, routeBag: routeBag, custIsBiz: custIsBiz, stopMembers: stopMembers, stopKeyOf: stopKeyOf, stopHeadOf: stopHeadOf, statusPill: statusPill, dayChipLabel: dayChipLabel, routeToggleStop: routeToggleStop, renderDriver: renderDriver, wizPeopleAt: wizPeopleAt, wizWho: wizWho, wizMe: wizMe, wizGet: wizGet, wizSave: wizSave, wizClear: wizClear, wizPausedAll: wizPausedAll, wizStart: wizStart, wizPrime: wizPrime, wizPhaseNext: wizPhaseNext, wizStepTo: wizStepTo, wizBump: wizBump, wizAbandon: wizAbandon, wizCountNote: wizCountNote, wizStampCount: wizStampCount, wizConfirmed: wizConfirmed, wizBag: wizBag, wizFinish: wizFinish, wizBar: wizBar, wizHead: wizHead, wizBack: wizBack, wizRenderConfirm: wizRenderConfirm, wizRenderNewOrder: wizRenderNewOrder, wizRenderNextStop: wizRenderNextStop, zeroDueWhy: zeroDueWhy, routeSplitOn: routeSplitOn, routeSplitOff: routeSplitOff, stopNoteAsk: stopNoteAsk, routeDoneToday: routeDoneToday, routeHistory: routeHistory, routeHomeRows: routeHomeRows, rhFilter: rhFilter, addStopDay: addStopDay, unplacedJointOrders: unplacedJointOrders, unplacedJointHtml: unplacedJointHtml, outToAlterationsDo: outToAlterationsDo, isOutToAlter: isOutToAlter, routeAltDo: routeAltDo, routeAltDecide: routeAltDecide, routeTailMatch: routeTailMatch, altStopLists: altStopLists, altStopClosedToday: altStopClosedToday, routeAltStopDo: routeAltStopDo, routeAltStopAnswer: routeAltStopAnswer, routeAltStopClose: routeAltStopClose, altStopSendable: altStopSendable, altDoorOnly: altDoorOnly, routePushedOrders: routePushedOrders, routePushedToday: routePushedToday, wizExpected: wizExpected, collectionClose: collectionClose, spotTotalRow: spotTotalRow, wizRenderDeclined: wizRenderDeclined, wizDeclineLink: wizDeclineLink, wizDeclinePnp: wizDeclinePnp, routeOwedNow: routeOwedNow, routeTenderAsk: routeTenderAsk, routeTenderCalc: routeTenderCalc, routeTenderDo: routeTenderDo };
 }
+const TW = require('./textwords');
 const SHOP = require('./shop');
 const STORES = require('./stores');
 const pricing = require('./pricing');
@@ -1132,7 +1134,8 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
     done = { ids: [], bill: {}, pay: {}, cp: null, hold: {} }; const saved = flush(); if (cardCp && saved === false) throw new Error('this tablet could not record the delivery'); return true;
   };
   const deferred = function (o) { if (u.trailAdd && o) u.trailAdd('receipt-deferred', o.number + ' — combined text at stop close', { order: o.number, cid: o.customerId }); };
-  const settings = { stores: [] }; if (book && book.routes) settings.routes = book.routes.slice();
+  const settings = { stores: [], textWords: (book && book.textWords) || null   }; if (book && book.routes) settings.routes = book.routes.slice();
+  Object.keys((book && book.stores) || {}).forEach(function (id) { const s = book.stores[id]; if (s && s.retired) (settings.shutStores = settings.shutStores || {})[String(id)] = s.name || ('Store ' + id); });
   const k = kit({ S: function () { return settings; }, DB: DB, cust: function (id) { return rk.custById[id] || null; }, order: function (id) { return rk.orderById[id] || null; },
     state: u.state || { params: {}, screen: 'driver' }, window: W, toast: u.toast, go: u.go, askText: u.askText, isOwner: u.isOwner, empName: u.empName, uid: u.uid, homeStore: u.homeStore, render: u.render,
     saveDB: flush, acctOnHold: rk.acctOnHold, billCust: rk.billCust, custOnAccount: rk.custOnAccount, routeConfirmOrders: rk.routeConfirmOrders,

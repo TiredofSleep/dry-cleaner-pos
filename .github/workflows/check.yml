@@ -57,6 +57,23 @@ jobs:
           EOF
           node day.js open
           sudo /opt/dcpos/node/bin/node /opt/dcpos/app/setup/setup-code.js | grep -q "SETUP CODE"
+      - name: the owner restarts the hub, changes a password, and a bigger server is used by itself
+        run: |
+          U=http://127.0.0.1:8790; up() { for i in $(seq 1 60); do curl -fsS -m 2 $U/v2/health/live 2>/dev/null | grep -q '"ok":true' && return 0; sleep 1; done; return 1; }
+          pid() { systemctl show -p MainPID --value dcpos-hub; }
+          cat > button.js <<'EOF'
+          const token = JSON.parse(require('fs').readFileSync('claim.json', 'utf8')).token, ask = function (u, b) { return fetch('http://127.0.0.1:8790' + u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, b)) }).then(function (r) { return r.json(); }); };
+          (async function () { const no = await ask('/v2/owner/restart', {}); if (no.ok !== false || !no.pin) { console.log('went without a PIN', no); process.exit(1); }
+            const g = await ask('/v2/pin-grant', { empId: process.argv[2], pin: '864209' }), r = await ask('/v2/owner/restart', { grant: g.grant }); console.log(r); process.exit(r.ok ? 0 : 1); })();
+          EOF
+          P="$(pid)"; node button.js owner1; for i in $(seq 1 30); do test "$(pid)" != "$P" && test "$(pid)" != 0 && break; sleep 1; done; test "$(pid)" != "$P"; up
+          printf '1\n%s\ny\n' 'ne w$pa"ss\x' | sudo bash /opt/dcpos/app/setup/change-key.sh | tee key.txt; grep -q "The hub is well, with the new one" key.txt; ! grep -q 'ne w' key.txt
+          sudo cat "/proc/$(pid)/environ" | tr '\0' '\n' | grep -qxF 'DCPOS_SMTP_PASS=ne w$pa"ss\x'      # the hub was given exactly what was typed
+          printf '1\n%s\ny\n' "it's \"\$x\"" | sudo bash /opt/dcpos/app/setup/change-key.sh > /dev/null; sudo cat "/proc/$(pid)/environ" | tr '\0' '\n' | grep -qxF "DCPOS_SMTP_PASS=it's \"\$x\""
+          test "$(sudo stat -c '%a %U' /opt/dcpos/dcpos.env)" = "600 root"
+          sudo sed -i 's/--max-old-space-size=[0-9]*/--max-old-space-size=400/' /etc/systemd/system/dcpos-hub.service; sudo systemctl daemon-reload; sudo systemctl restart dcpos-hub; up
+          sudo journalctl -u dcpos-hub -n 40 --no-pager | grep "starting again with"; test "$(sudo journalctl -u dcpos-hub --since -2min --no-pager | grep -c 'starting again with')" = 1
+          tr '\0' ' ' < "/proc/$(pid)/cmdline" | tee cmd.txt; test "$(sed 's/.*max-old-space-size=\([0-9]*\).*/\1/' cmd.txt)" -gt 1000
       - name: a second run keeps the keys and the records
         run: |
           K="$(sudo sha256sum /opt/dcpos/dcpos.env)"; E="$(curl -fsS http://127.0.0.1:8790/v2/health/live | sha256sum)"

@@ -3,7 +3,7 @@ function kit(env) {
   var fs = env.fs, path = env.path, crypto = env.crypto, DATADIR = env.DATADIR, process = env.process || { env: {} }, send = env.send, writeAtomic = env.writeAtomic, reqKeyOk = env.reqKeyOk, keyErr = env.keyErr, trackRateOk = env.trackRateOk,
     cpConfigured = env.cpConfigured, cpHostOf = env.cpHostOf, cpForStore = env.cpForStore, cpVerifyCard = env.cpVerifyCard, cpLast4 = env.cpLast4, cpAuthCapture = env.cpAuthCapture, cardLog = env.cardLog,
     smsConfigured = env.smsConfigured, isOptedOut = env.isOptedOut, smsGatedSend = env.smsGatedSend, textDoor = env.textDoor, emailDoor = env.emailDoor, emailConfigured = env.emailConfigured, sendEmail = env.sendEmail, readDB = env.readDB, rev = env.rev || 0,
-    prepayPlan = env.prepayPlan, prepayStale = env.prepayStale, onPaid = env.onPaid, readerBusyFor = env.readerBusyFor, onFault = env.onFault || function () {}, looksLikePan = env.looksLikePan || function () { return false; };    
+    prepayPlan = env.prepayPlan, prepayStale = env.prepayStale, onPaid = env.onPaid, readerBusyFor = env.readerBusyFor, onFault = env.onFault || function () {}, looksLikePan = env.looksLikePan || function () { return false; }, plantPhone = env.plantPhone || function () { return STORES.phone(STORES.plantId); };        
 const PAYLINKFILE = path.join(DATADIR, 'pay-links.json');
 const CARDLINKFILE = path.join(DATADIR, 'card-links.json');
 const LINK_DECLINES_MAX = 5;
@@ -29,7 +29,7 @@ function cardLinkEmailHtml(name, link){
     + '<p style="text-align:center;margin:24px 0"><a href="' + L + '" style="background:#2e7d32;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">Add my card on file</a></p>'
     + '<p style="color:#555;font-size:13px">Or paste this into your browser:<br><a href="' + L + '">' + L + '</a></p>'
     + '<p style="color:#555;font-size:13px"><b>This link expires in 2 hours</b> and can only be used once. If you didn\'t ask for this, just ignore this email.</p>'
-    + '<p style="color:#555;font-size:12px;text-align:center;margin-top:22px">'+SHOP.FULL_NAME+' &middot; '+STORES.phone(STORES.plantId)+'</p></div>';
+    + '<p style="color:#555;font-size:12px;text-align:center;margin-top:22px">'+SHOP.FULL_NAME+' &middot; '+escH(plantPhone())+'</p></div>';
 }
 /* @money @email — the pay-your-balance email */
 function payLinkEmailHtml(name, link, amountCents, part, pre){
@@ -40,7 +40,7 @@ function payLinkEmailHtml(name, link, amountCents, part, pre){
     + '<p style="text-align:center;margin:24px 0"><a href="' + L + '" style="background:#2e7d32;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold;display:inline-block">Pay ' + amt + '</a></p>'
     + '<p style="color:#555;font-size:13px">Or paste this into your browser:<br><a href="' + L + '">' + L + '</a></p>'
     + '<p style="color:#555;font-size:13px"><b>This link expires in 7 days</b> and can only be paid once. If you already paid, just ignore this email.</p>'
-    + '<p style="color:#555;font-size:12px;text-align:center;margin-top:22px">'+SHOP.FULL_NAME+' &middot; '+STORES.phone(STORES.plantId)+'</p></div>';
+    + '<p style="color:#555;font-size:12px;text-align:center;margin-top:22px">'+SHOP.FULL_NAME+' &middot; '+escH(plantPhone())+'</p></div>';
 }
 let CARDLINKS = [];
 try { if (fs.existsSync(CARDLINKFILE)) { const cr = JSON.parse(fs.readFileSync(CARDLINKFILE, 'utf8')); if (Array.isArray(cr)) CARDLINKS = cr; } } catch (e) {}
@@ -665,7 +665,7 @@ function linksFor(o) {
     reqKeyOk: function (req) { return !!deviceOf(req); }, keyErr: function () { return 'this device is not enrolled at the hub'; }, trackRateOk: o.trackRateOk,
     cpConfigured: function () { return K().cpConfigured(); }, cpHostOf: function (cp) { return K().cpHostOf(cp); }, cpForStore: function (s) { return K().cpForStore(s); },
     cpVerifyCard: function (t, s, e, x) { return K().cpVerifyCard(t, s, e, x); }, cpLast4: function (m) { return K().cpLast4(m); }, cardLog: function (a, d, c, r, x) { return K().cardLog(a, d, c, r, x); },
-    cpAuthCapture: function (tok, amt, opts) { return K().cpAuthCapture(tok, amt, opts).then(function (r) { const idem = String((opts && opts.idem) || ''); if (r && r.orderid && idem.indexOf('paylink|') === 0) orderIds[idem.slice(8)] = r.orderid; return r; }); },
+    cpAuthCapture: function (tok, amt, opts) { return (o.work ? o.work.during('card', K().cpAuthCapture(tok, amt, opts)) : K().cpAuthCapture(tok, amt, opts)).then(function (r) { const idem = String((opts && opts.idem) || ''); if (r && r.orderid && idem.indexOf('paylink|') === 0) orderIds[idem.slice(8)] = r.orderid; return r; }); },
     smsConfigured: function () { return !!o.smsOn(); }, isOptedOut: function (ph) { return o.optedOut(ph); },
     smsGatedSend: function (ph, body) { return o.textOut(String(ph || '').replace(/\D/g, '').slice(-10), body); },
     textDoor: function (req, cid, ph, dry) { return o.textDoor ? o.textDoor(deviceOf(req), cid, String(ph || '').replace(/\D/g, '').slice(-10), dry) : null; },
@@ -673,6 +673,7 @@ function linksFor(o) {
     emailConfigured: function () { return !!(o.mail && o.mail.on && o.mail.configured()); }, sendEmail: function (m) { return o.mail.send(m); },
     readDB: readDB, rev: 0, prepayPlan: function (cid, ids) { return prepayPlan(cid, ids); }, prepayStale: prepayStale, onPaid: bookPrepay,
     readerBusyFor: function (cid, ids) { try { const ck = K(); return (ck && typeof ck.readerFor === 'function') ? ck.readerFor(cid, ids) : null; } catch (e) { return null; } },
+    plantPhone: function () { return STORES.phoneIn((linkFolds().book || {}).stores, STORES.plantId); },
     onFault: function (where, e) { fault(where, e, true); }, looksLikePan: require('../hub/cardvault').looksLikeCardNumber   });
   if (o.cardsOn() && vaultLinks()) { try { k.saveCardlinks(); } catch (e) {} }
   if (o.cardsOn()) k.links().pay.filter(function (r) { return r && r.prepay && r.status === 'paid' && !r.resolved; }).forEach(function (r) { try { bookPrepay(r); } catch (e) { console.log('  💳🚨 paylink ' + r.k + ' paid but not booked at the start: ' + ((e && e.message) || e)); fault('booking a paid prepay link at the start (ref ' + String(r.ref || '?').slice(0, 40) + ') — the money was taken', e, true); } });

@@ -54,6 +54,8 @@ function orderIsRoute(o){ if(!o) return false; if(o.fulfill==='counter') return 
 function storeLabelFor(o,c){ c=c||cust(o.customerId)||{}; if(orderIsRoute(o)) return SHOP.ROUTE.label; var st=storeById(o.storeId)||{}; var n=String(st.name||'').split('–').pop().trim(); if(STORES.isRoute(o.storeId,n)) return SHOP.ROUTE.label; return n||SHOP.NAME; }
 /* @store */
 function storeFamily(sid){ var s=storeById(Number(sid)); if(s && STORES.isRoute(s.id,s.name)) return (s.parentStore!=null?Number(s.parentStore):STORES.routeCounter); return Number(sid); }
+/* @store @print */
+function printStore(sid){ var s=storeById(Number(sid)); return (s && s.parentStore!=null) ? Number(s.parentStore) : storeFamily(sid); }
 /* @assemble — the bay number an order should still DISPLAY */
 function asmBayNo(o){ return (o && (o.asmBay || o.asmBayWas)) || ''; }
 /* @bag @assemble @print — does this order's Happy-Bag-back instruction PRINT on the invoice */
@@ -170,7 +172,7 @@ function receiptText(o,c,split,quick){
   return r;
 }
 /* @store — the phone number a customer should see for a store */
-function storePhone(id){ return STORES.phone(id); }
+function storePhone(id){ return STORES.phoneIn(S().stores,id); }    
 /* @receipt @pickup @print — the pickup receipt as fixed-width text */
 function pickupReceiptText(c, orders, method, txn, paid, sc, creditUsed, change, cashGot, arPaid, cashRnd){    
   var cfg=PC('receipt'); var W=Math.max(24,cfg.width||32); var st=storeById((orders[0]||{}).storeId)||{};
@@ -219,7 +221,7 @@ function wfTicketText(o){
   r+=rep('-',W)+'\n'+centerLine('^ scan to rack / pick up ^',W)+'\n';
   return r;
 }
-  return { receiptText: receiptText, pickupReceiptText: pickupReceiptText, computeTotals: computeTotals, bcFromText: bcFromText, printQrPayload: printQrPayload, storeFamily: storeFamily, PC: PC, money: money, ALT_QR_NOTE: ALT_QR_NOTE, orderIsRoute: orderIsRoute, wfTicketText: wfTicketText };
+  return { receiptText: receiptText, pickupReceiptText: pickupReceiptText, computeTotals: computeTotals, bcFromText: bcFromText, printQrPayload: printQrPayload, storeFamily: printStore  , PC: PC, money: money, ALT_QR_NOTE: ALT_QR_NOTE, orderIsRoute: orderIsRoute, wfTicketText: wfTicketText };
 }
 const SHOP = require('./shop');
 const STORES = require('./stores');
@@ -304,7 +306,7 @@ function v1Cust(c) {
 }
 /* @print @price @port */
 function kitFor(book, customers, extra, work) {
-  const stores = Object.keys((book && book.stores) || {}).map(function (k) { const s = book.stores[k], x = { id: Number(s.storeId), name: s.name, tax: s.taxRate }; if (s.zip != null) x.zip = s.zip; if (s.parentStore != null) x.parentStore = Number(s.parentStore); return x; });
+  const stores = Object.keys((book && book.stores) || {}).map(function (k) { const s = book.stores[k], x = { id: Number(s.storeId), name: s.name, tax: s.taxRate }; if (s.zip != null) x.zip = s.zip; if (s.parentStore != null) x.parentStore = Number(s.parentStore); if (s.phone) x.phone = s.phone; return x; });
   const settings = { stores: stores }; if (book && book.print) settings.print = book.print; if (book && book.bibleVerse != null) settings.bibleVerse = book.bibleVerse;
   if (book && book.washFoldCents != null) settings.washFoldRate = book.washFoldCents / 100;
   if (extra) Object.assign(settings, extra);

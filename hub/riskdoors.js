@@ -17,6 +17,9 @@ const DOORS = {
   'text-many': { what: 'send more than ' + TEXT_CAP_PER_HOUR + ' texts in an hour from one tablet', need: 'A manager\'s PIN', right: 'customers', none: 'No text was sent.' },
   'email-new': { what: 'e-mail an address that is not on file', need: 'An employee\'s PIN', anyone: true, quiet: true, none: 'Nothing was e-mailed.' },
   'email-many': { what: 'e-mail more than ' + EMAIL_CAP_PER_HOUR + ' addresses in an hour from one tablet', need: 'A manager\'s PIN', right: 'customers', none: 'Nothing was e-mailed.' },
+  'hub-restart': { what: 'restart the hub', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'The hub was not restarted.' },
+  'device-off': { what: 'cut off a tablet', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'That tablet still works.' },
+  'switch': { what: 'stop or start texts, e-mail, cards or the automatic work', need: 'The owner\'s PIN', owner: true, quiet: true, none: 'Nothing was changed.' },
   reload: { what: 'reload every tablet', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'No tablet was reloaded.' },
   'qb-connect': { what: 'connect QuickBooks', need: 'The owner\'s PIN', quiet: true, none: 'The QuickBooks link was not changed.' }
 };
@@ -69,6 +72,7 @@ function doorsFor(o) {
     if (door === 'refund') { why = authority.refundRule({ orderId: c.orderId || undefined, cents: Math.round(Number(c.cents) || 0) }, who, staff, look); if (!why && counter) why = counterRefund(c, look); }
     else if (door === 'void') why = rules.isOwner(who) ? null : 'only the owner voids a card charge (' + who.name + ' is not the owner)';
     else if (door === 'qb-connect') why = rules.isOwner(who) ? null : 'only the owner connects QuickBooks (' + who.name + ' is not the owner)';
+    else if (d.owner) why = rules.isOwner(who) ? null : 'only the owner may ' + d.what + ' (' + who.name + ' is not the owner)';
     else if (d.anyone) why = null;
     else if (door === 'card-settle') why = settler1056(who) ? null : 'only the owner or a manager settles a card charge CardPointe could not confirm (' + who.name + ' is neither)';
     else if (!rules.can(who, d.right, staff.rolePerms)) why = who.name + ' is not allowed to ' + d.what;

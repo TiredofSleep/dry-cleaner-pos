@@ -135,6 +135,7 @@ function draftPromote(){
 function newDetailOrder(cid){
   var c=cust(cid); if(!c){ toast('Customer not found'); return; }
   if(!(c&&c.mainStore)){ toast('🏪 This customer has no main store — open their card, pick their store and Save, then detail'); return; }
+  var _ms=storeById(c.mainStore); if(_ms&&_ms.retired){ toast('🏪 '+_ms.name+' is closed — open their card, pick the store they use now and Save, then detail'); return; }
   var store=c.mainStore;
   if(window.__xStorePick && window.__xStorePick.cid===cid){ store=window.__xStorePick.store; window.__xStorePick=null; }
   else if(xStoreAsk && STORES.isCounter(store) && STORES.isCounter(homeStore()) && store!==homeStore()){ xStoreAsk(cid, store, newDetailOrder); return; }

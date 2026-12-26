@@ -69,10 +69,17 @@ function cashDone(cid){ const got=cashParse(val('cashin'),state.__cashDue||0), d
 var DENOMS=[['100','$100',100],['50','$50',50],['20','$20',20],['10','$10',10],['5','$5',5],['1','$1',1],['q','25¢ quarter',0.25],['d','10¢ dime',0.10],['n','5¢ nickel',0.05],['p','1¢ penny',0.01]];
 /* @money @drawer — the float every drawer starts the day with */
 function drawerFloatTarget(){ var v=Number((S()||{}).drawerFloat)||0; return v>0?Math.round(v*100)/100:SHOP.DRAWER_FLOAT; }
+/* @money @drawer @settings */
+function drawerBase(counted){ var t=drawerFloatTarget(), w=Number((S()||{}).drawerFloatWas)||0; return (w>0 && w<t && Math.round((Number(counted)||0)*100)<Math.round(t*100)) ? w : t; }
+/* @money @drawer @render */
+function drawerBaseSay(counted){ var b=money(drawerBase(counted)); return Number((S()||{}).drawerFloatWas)>0 ? '<span id="dfloat">'+b+'</span>' : b; }
+/* @money @drawer @render */
+function drawerStartNote(){ var s=S()||{}, t=drawerFloatTarget(), w=Number(s.drawerFloatWas)||0, a=Number(s.drawerFloatAt)||0; if(!w&&!a) return '';
+  return '<p class="help" id="dstart">💵 The start saved for this drawer is <b>'+money(t)+'</b>. '+((w||a)>t?'It begins at the next check-out: the difference goes in that deposit.':'It begins at the first check-out that counts '+money(t)+' or more; until then the drawer goes back to '+money(w||a)+'.')+'</p>'; }
 /* @money @drawer — the cash to pull at check-out */
-function drawerPull(counted){ var over=Math.round((Number(counted)||0)*100)-Math.round(drawerFloatTarget()*100); return over>0?Math.floor(over/100):0; }
+function drawerPull(counted){ var over=Math.round((Number(counted)||0)*100)-Math.round(drawerBase(counted)*100); return over>0?Math.floor(over/100):0; }
 /* @money @drawer */
-function drawerStartFloat(){ var t=drawerFloatTarget(), f=Number(drawerOpenFloat(t)); return (f>=t && f<t+1)?Math.round(f*100)/100:t; }
+function drawerStartFloat(){ var t=Number((S()||{}).drawerFloatAt)||drawerFloatTarget(), f=Number(drawerOpenFloat(t)); return (f>=t && f<t+1)?Math.round(f*100)/100:t; }
 /* @money @drawer — today's drawer key for this station's own store, never the store the screen is viewing */
 function drawerKey(){ return homeStore()+'|'+todayISO(); }
 /* @money @drawer — the newest OPEN drawer at a store, or nothing */
@@ -112,13 +119,14 @@ function renderDrawer(){
     h+='</div>'; }
   if(open){ var since=(open.open&&open.open.at)||Date.now();
     var _xp=drawerExpected(open), _xs=(open.open&&open.open.at)||0, _xc=checksSince(homeStore(),_xs), _xt=Math.round(_xc.reduce(function(s,c){return s+c.amount;},0)*100)/100;
-    h+='<div id="dexpect" style="margin:12px 0;padding:12px 14px;border:2px solid #1f5fa8;border-radius:8px"><div style="font-size:26px;font-weight:800">This drawer should hold '+money(_xp)+'</div><div style="font-size:16px;margin-top:4px">Deposit: <b>'+money(drawerPull(_xp))+'</b> cash (the whole dollars above the '+money(drawerFloatTarget())+' float — the coins stay in the drawer) + <b>'+_xc.length+' check'+(_xc.length!==1?'s':'')+'</b> ('+money(_xt)+')</div>'+
+    h+='<div id="dexpect" style="margin:12px 0;padding:12px 14px;border:2px solid #1f5fa8;border-radius:8px"><div style="font-size:26px;font-weight:800">This drawer should hold '+money(_xp)+'</div><div style="font-size:16px;margin-top:4px">Deposit: <b>'+money(drawerPull(_xp))+'</b> cash (the whole dollars above the '+money(drawerBase(_xp))+' float — the coins stay in the drawer) + <b>'+_xc.length+' check'+(_xc.length!==1?'s':'')+'</b> ('+money(_xt)+')</div>'+
       (_xp<0?'<div style="font-size:16px;margin-top:6px;color:#c0392b;font-weight:700">It gave out more cash than it held — count it by hand.</div>':'')+
       (drawerCanMatch()&&_xp>=0?'<div class="row" style="margin-top:10px;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn green big" onclick="checkOutDrawerMatched('+Math.round(_xp*100)+')">✓ Counted — it matches</button><span class="help">closes the drawer at '+money(_xp)+', balanced, and prints the deposit slip</span></div>':'')+'</div>';
     h+='<p class="help">Open since <b>'+esc(fmtDate(isoLocal(new Date(since))))+'</b> by '+esc(open.open.by||'—')+' — it stays open until you check it out (no daily re-count; over/short covers the whole period). Count it to check out. <b>Tip:</b> type a qty, press <b>Tab</b> for the next box.</p>';
     
  }
-  else { var _sf=drawerStartFloat(), _sc=Math.round((_sf-drawerFloatTarget())*100); h+='<p class="help">Count the drawer to open it. '+(_sc>0?'It opens at <b>'+money(_sf)+'</b> — the '+money(drawerFloatTarget())+' float and the '+_sc+'¢ in coins the last check-out left in it':'It always opens at the '+money(drawerFloatTarget())+' float')+'; your count is the morning double-check, and anything off is flagged. Pickups need an open drawer as the calculator for that set. <b>Tip:</b> type a qty, press <b>Tab</b> for the next box.</p>'; }
+  else { var _sf=drawerStartFloat(), _st=Number((S()||{}).drawerFloatAt)||drawerFloatTarget()  , _sc=Math.round((_sf-_st)*100); h+='<p class="help">Count the drawer to open it. '+(_sc>0?'It opens at <b>'+money(_sf)+'</b> — the '+money(_st)+' float and the '+_sc+'¢ in coins the last check-out left in it':'It always opens at the '+money(_st)+' float')+'; your count is the morning double-check, and anything off is flagged. Pickups need an open drawer as the calculator for that set. <b>Tip:</b> type a qty, press <b>Tab</b> for the next box.</p>'; }
+  h+=drawerStartNote();
   h+='<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">';
   [['Bills',0,6],['Coins',6,DENOMS.length]].forEach(function(grp){
     h+='<div style="flex:1;min-width:236px"><table style="margin:0"><tr><th>'+grp[0]+'</th><th>Qty</th><th class="right">Subtotal</th></tr>';
@@ -130,7 +138,7 @@ function renderDrawer(){
   h+='<tr style="font-weight:800;border-top:2px solid #1f5fa8"><td>Total counted</td><td></td><td class="right"><span id="dtot">'+money(countTotal(state.drawerCounts))+'</span></td></tr></table>';
   if(open){ const _since=(open.open&&open.open.at)||0; const cs=cashSalesSince(homeStore(),_since); const chks=checksSince(homeStore(),_since); const chkTot=Math.round(chks.reduce(function(s,c){return s+c.amount;},0)*100)/100; const exp=drawerExpected(open); const tot=countTotal(state.drawerCounts); const os=Math.round((tot-exp)*100)/100;
     h+='<p>Expected = opening '+money(open.open.total)+(open.open.counted!=null&&Math.abs(open.open.counted-open.open.total)>=0.005?' (this morning it counted '+money(open.open.counted)+')':'')+' + cash sales '+money(cs)+' = <b>'+money(exp)+'</b><br>Counted <b><span id="dtot2">'+money(tot)+'</span></b> → <b id="dovershort" style="color:'+(Math.abs(os)<0.005?'#2e8b57':'#c0392b')+'">'+(Math.abs(os)<0.005?'balanced':(os>=0?'over ':'short ')+money(Math.abs(os)))+'</b></p>';
-    h+='<p class="help">🧾 Check-out pulls <b id="dpull">'+money(drawerPull(tot))+'</b> cash — the whole dollars counted above the '+money(drawerFloatTarget())+' float; the coins stay, so the drawer starts tomorrow at <b id="dleft">'+money(Math.round((tot-drawerPull(tot))*100)/100)+'</b> — + <b>'+chks.length+' check'+(chks.length!==1?'s':'')+'</b> ('+money(chkTot)+') for the deposit; the slip prints for the envelope. Over/short above is what tells us money is missing.</p>';
+    h+='<p class="help">🧾 Check-out pulls <b id="dpull">'+money(drawerPull(tot))+'</b> cash — the whole dollars counted above the '+drawerBaseSay(tot)+' float; the coins stay, so the drawer starts tomorrow at <b id="dleft">'+money(Math.round((tot-drawerPull(tot))*100)/100)+'</b> — + <b>'+chks.length+' check'+(chks.length!==1?'s':'')+'</b> ('+money(chkTot)+') for the deposit; the slip prints for the envelope. Over/short above is what tells us money is missing.</p>';
     h+='<div class="row" style="justify-content:flex-end"><button class="btn red big" onclick="checkOutDrawer()">Check out (close + print deposit slip)</button></div>'; }
   else { h+='<div class="row" style="justify-content:flex-end"><button class="btn green big" onclick="checkInDrawer()">Check in (open)</button></div>'; }
   h+='</div>'; return h;
@@ -139,7 +147,7 @@ function renderDrawer(){
 function drawerInput(key,value){ state.drawerCounts=state.drawerCounts||{}; state.drawerCounts[key]=Math.max(0,Number(value)||0);
   const d=DENOMS.find(x=>x[0]===key); const sub=document.getElementById('dsub_'+key); if(sub&&d) sub.textContent=money(state.drawerCounts[key]*d[2]);
   const tot=countTotal(state.drawerCounts); const te=document.getElementById('dtot'); if(te) te.textContent=money(tot); const te2=document.getElementById('dtot2'); if(te2) te2.textContent=money(tot);
-  const dr=getOpenDrawer(homeStore()); const oe=document.getElementById('dovershort'); if(dr&&oe){ const exp=drawerExpected(dr); const os=Math.round((tot-exp)*100)/100; oe.textContent=(Math.abs(os)<0.005?'balanced':(os>=0?'over ':'short ')+money(Math.abs(os))); oe.style.color=Math.abs(os)<0.005?'#2e8b57':'#c0392b'; var pe=document.getElementById('dpull'); if(pe) pe.textContent=money(drawerPull(tot)); var le=document.getElementById('dleft'); if(le) le.textContent=money(Math.round((tot-drawerPull(tot))*100)/100); }
+  const dr=getOpenDrawer(homeStore()); const oe=document.getElementById('dovershort'); if(dr&&oe){ const exp=drawerExpected(dr); const os=Math.round((tot-exp)*100)/100; oe.textContent=(Math.abs(os)<0.005?'balanced':(os>=0?'over ':'short ')+money(Math.abs(os))); oe.style.color=Math.abs(os)<0.005?'#2e8b57':'#c0392b'; var pe=document.getElementById('dpull'); if(pe) pe.textContent=money(drawerPull(tot)); var fe=document.getElementById('dfloat'); if(fe) fe.textContent=money(drawerBase(tot)); var le=document.getElementById('dleft'); if(le) le.textContent=money(Math.round((tot-drawerPull(tot))*100)/100); }
 }
 /* @drawer @money — open today's drawer at the float after the morning count, flagged when the count is off */
 function checkInDrawer(){ if(!can('drawer')){ denyMsg(); return; }
@@ -154,7 +162,7 @@ function checkInDrawer(){ if(!can('drawer')){ denyMsg(); return; }
 /* @drawer @money @print — check the drawer out */
 function checkOutDrawer(matched, shown){ if(!can('drawer')){ denyMsg(); return; } matched=(matched===true); if(matched && !drawerCanMatch()){ denyMsg(); return; } const dr=getOpenDrawer(homeStore()); if(!dr){ toast('No open drawer'); return; } var since=(dr.open&&dr.open.at)||0;
   const exp=drawerExpected(dr); if(matched&&drawerMatchRefused(exp,shown)) return; const tot=matched?exp:countTotal(state.drawerCounts); const cs=cashSalesSince(homeStore(),since); const chks=checksSince(homeStore(),since); const chkTot=Math.round(chks.reduce(function(s,c){return s+c.amount;},0)*100)/100; const cardTot=cardSalesSince(homeStore(),since); const os=Math.round((tot-exp)*100)/100;
-  dr.status='closed'; dr._t=hlcNow(); dr.close={by:empName()||'—',at:Date.now(),total:tot,counts:matched?{}:Object.assign({},state.drawerCounts),cashSales:cs,checksCount:chks.length,checkTotal:chkTot,cardTotal:cardTot,expected:exp,overShort:os,pullCash:drawerPull(tot),leaveFloat:Math.round((tot-drawerPull(tot))*100)/100,openedAt:since,target:drawerFloatTarget()};    
+  dr.status='closed'; dr._t=hlcNow(); dr.close={by:empName()||'—',at:Date.now(),total:tot,counts:matched?{}:Object.assign({},state.drawerCounts),cashSales:cs,checksCount:chks.length,checkTotal:chkTot,cardTotal:cardTot,expected:exp,overShort:os,pullCash:drawerPull(tot),leaveFloat:Math.round((tot-drawerPull(tot))*100)/100,openedAt:since,target:drawerBase(tot)};    
   if(matched) dr.close.matched=true; var _kept=state.drawerCounts; state.drawerCounts={}; var _saved=saveDB();
   if(matched && _saved!==true){ state.drawerCounts=_kept; dr.status='open'; delete dr.close; if(_saved!==false) toast('This drawer may still be open — its close was not confirmed, nothing printed. Look at the Drawer screen before you close it again.'); return; }
   logEvent('Drawer check-out', 'counted '+money(tot)+(matched?' (counted to the expected amount)':'')+' exp '+money(exp)+' '+(os>=0?'over ':'short ')+money(Math.abs(os))+' · pull '+money(dr.close.pullCash)+' cash (leaves '+money(dr.close.leaveFloat)+') + '+chks.length+' check(s) + '+money(cardTot)+' cards');
@@ -187,9 +195,19 @@ function v1Drawers(drawers, nameOf) {
   });
   return out;
 }
+/* @drawer @money @settings */
+function startOf(book, drawers, st) {
+  const own = ((book && book.drawerFloats) || {})[String(st)]; if (own == null) return {};
+  const out = { drawerFloat: own / 100 }, mine = drawers.filter(function (d) { return d && Number(d.store) === st; }), newest = function (list, k) { return list.reduce(function (a, d) { return !a || (d[k] || 0) >= (a[k] || 0) ? d : a; }, null); };
+  const now = newest(mine.filter(function (d) { return d.open; }), 'openedAt'), last = now ? null : newest(mine.filter(function (d) { return !d.open; }), 'closedAt');
+  const held = now ? Math.floor((now.float || 0) / 100) : last ? Math.floor((last.target != null ? last.target : (last.leaves || 0)) / 100) : 0;
+  if (held > 0 && held * 100 !== own) out[now ? 'drawerFloatWas' : 'drawerFloatAt'] = held;
+  return out;
+}
 /* @drawer @fact @port */
 function kitFor(book, orders, customers, money, till, ctx) {
   const c0 = ctx || {}, st = Number(c0.store) || 1, settings = reportsM.v1Settings(book), drawers = (money && money.drawers) || [];
+  Object.assign(settings, startOf(book, drawers, st));
   if (!settings.stores.some(function (s) { return Number(s.id) === st; })) settings.stores.push({ id: st, name: String(c0.storeName || ('Store ' + st)) });
   let rk = null; const rkOf = function () { return rk || (rk = reportsM.kitFor(book, orders, customers, money, till, {}, { store: st, who: c0.empName ? c0.empName() : '' })); };
   const DB = { drawers: v1Drawers(drawers, c0.nameOf) }, was = Object.create(null); Object.keys(DB.drawers).forEach(function (k) { was[k] = DB.drawers[k].status; });

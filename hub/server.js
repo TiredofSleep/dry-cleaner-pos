@@ -1,5 +1,6 @@
 'use strict';
 const SHOP = require('../core/shop');
+const GUIDE = require('../core/ownerguide');
 const pages = require('./pages');
 const http = require('http');
 require('../core/usdates');
@@ -174,12 +175,14 @@ function startHubServer(opts) {
   /* @hub @error — the hub's notify */
   function hubNotify(a) { let r = null; try { r = alertList.add(a); } catch (e) {} if (alertFan) { try { alertFan(a, r); } catch (e) {} } else alertEarly.push([a, r]); if (opts.notify) { try { opts.notify(a); } catch (e) {} } }
   const OBS = require('./obswatch'), tellOnce = OBS.tellerFor(hubNotify);
+  /* @hub @startup */
+  const work = require('./openwork').openWorkFor({ dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), now: opts.now });
   /* @hub @error @money */
   function stepFailed(where, e, money, note) {
     const why = OBS.scrub(e), kind = money ? 'money-step' : 'hub-step';
     tellOnce({ key: kind + ':' + String(where).slice(0, 80) + ':' + OBS.dayOf(Date.now()), kind: kind, note: note || (money ?
-      'A card or money step on the hub failed — ' + where + ': ' + why + '. A person should look today: check the card log and the customer\'s account before charging or refunding anything again, and tell Claude.' :
-      'A step of the hub failed — ' + where + ': ' + why + '. The hub kept running and tries again at its next turn; if this keeps coming back, tell Claude.') });
+      'A card or money step on the hub failed — ' + where + ': ' + why + '. A person should look today: check the card log and the customer\'s account before charging or refunding anything again. The steps are below.' :
+      'A step of the hub failed — ' + where + ': ' + why + '. The hub kept running and tries again at its next turn; if this keeps coming back, restart the hub tonight. The steps are below.') });
   }
   /* @permission @hub */
   const pinGrants = opts.pinGrants === false ? null : require('./pingrant').grantsFor({ dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), secret: opts.pinGrantSecret, now: opts.now, alert: function (a) { hubNotify(a); } });
@@ -200,7 +203,7 @@ function startHubServer(opts) {
   let hangups = 0;
   /* @hub @error */
   function send(res, code, obj) {
-    if (!res || res.writableEnded || res.destroyed || (res.socket && res.socket.destroyed)) { hangups++; return; }
+    if (!res || res.writableEnded || res.destroyed || (res.socket && res.socket.destroyed)) { hangups++; if (res && res.__workEnd) res.__workEnd();   return; }
     const b = JSON.stringify(obj);
     try {
     res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(b) });
@@ -327,6 +330,7 @@ function startHubServer(opts) {
     return r;
   }
   const sms = opts.sms || { on: process.env.DCPOS_V2_SMS === 'on', sid: process.env.DCPOS_V2_TWILIO_SID || '', token: process.env.DCPOS_V2_TWILIO_TOKEN || '', from: process.env.DCPOS_V2_TWILIO_FROM || '' };
+  const SMS_OFF = (opts.env || process.env).DCPOS_V2_SMS_STOPPED ? 'texting is switched off on the hub (stopped from a tablet) — nothing was sent. Ask the owner to turn it back on.' : 'texting is switched off on the hub — nothing was sent. Ask the owner to turn it back on.';
   /* @sms @switch */
   function twSend(to, body) {
     let data = 'To=' + encodeURIComponent(to) + '&From=' + encodeURIComponent(sms.from) + '&Body=' + encodeURIComponent(body);
@@ -394,7 +398,7 @@ function startHubServer(opts) {
   /* @sms @switch @hub — the text door itself */
   function smsSendRoute(j, station, tid, reply) {
     const d = { station: station };
-    if (!sms.on) { reply(200, { ok: false, off: true, refused: 'texting is switched off on the hub — nothing was sent. Ask the owner to turn it back on.' }); return; }
+    if (!sms.on) { reply(200, { ok: false, off: true, refused: SMS_OFF }); return; }
     if (!(sms.sid && sms.token && sms.from)) { reply(200, { ok: false, refused: 'Twilio is not set up on the hub' }); return; }
     const to = String(j.to || '').replace(/[^0-9]/g, '').slice(-10), body = String(j.body || '').slice(0, 1000);
     if (to.length !== 10 || !body) { reply(400, { refused: 'a text needs a 10-digit number and words' }); return; }
@@ -418,6 +422,8 @@ function startHubServer(opts) {
     if (((view('supplies') || {}).suppliers || []).some(function (x) { return x && ten(x.phone) === to10; })) return true;
     return ((view('inbox') || {}).messages || []).some(function (m) { return m && ten(m.from) === to10; });
   }
+  /* @portal @store @hub */
+  function storesNow() { try { return (hub.view('pricebook') || {}).stores || null; } catch (e) { console.error('the customer pages could not read the stores: ' + ((e && e.message) || e)); return null; } }
   /* @email @settings */
   function savedAddrs() { try { const pb = hub.view('pricebook') || {}; return [pb.accountantEmail, pb.taxEmail, pb.payrollCc].filter(function (a) { return typeof a === 'string' && a.trim(); }); } catch (e) { return []; } }
   /* @email @customer @permission */
@@ -434,7 +440,10 @@ function startHubServer(opts) {
   const optoutMemo = { head: -1, oo: null };
   /* @sms @fold — the STOP list, folded again only when the INBOX moved */
   function optoutNow() { if (hub.view) return hub.view('inbox').optout; const k = hub.aggHead ? hub.aggHead('inbox') : hub.head; if (optoutMemo.head !== k) { optoutMemo.oo = require('../aggregates/inbox').fold(require('./services').readFacts(hub)).optout; optoutMemo.head = k; } return optoutMemo.oo; }
-  const gate = require('./smsgate').gateFor({ sms: sms, twSend: twSend, optout: optoutNow, quiet: opts.quiet,
+  /* @sms @customer @owner */
+  function ownerSaysTexts(ph) { let cs = []; try { cs = ((hub.view ? hub.view('customers') : null) || {}).customers || []; } catch (e) { return false; }
+    for (let i = 0; i < cs.length; i++) if (cs[i] && cs[i].textsOk && cs[i].textsOk.indexOf(ph) >= 0) return true; return false; }
+  const gate = require('./smsgate').gateFor({ sms: sms, twSend: function (to, body) { return work.during('text', twSend(to, body)); }  , optout: optoutNow, quiet: opts.quiet, saysOk: ownerSaysTexts,
     https: sms.host ? { request: function (op, cb) { return (sms.http ? http : require('https')).request(Object.assign({}, op, { host: sms.host, port: sms.port }), cb); } } : undefined });
   const lookupRoute = require('../core/smscheck').lookupRoute({ on: !!sms.on, sid: sms.sid, token: sms.token, send: send, twLookup: function (ph) { return gate.lookup(ph); }, isOptedOut: function (ph) { return gate.optedOut(ph); } });
   const READY_COMBINE_MS = opts.readyCombineMs != null ? Math.max(0, Number(opts.readyCombineMs) || 0) : require('./smsgate').READY_COMBINE_MS;
@@ -574,7 +583,7 @@ function startHubServer(opts) {
   /* @sms @storage @clock — the held texts, once quiet hours end */
   function flushHeld(atMs, combinedOnly) {
     if (combinedOnly && !textsNow().held.some(function (h) { return h.combineUntil; })) return Promise.resolve(0);
-    if (storeProblem()) return Promise.resolve(0);
+    if (storeProblem() || work.closing()) return Promise.resolve(0);
     if (!sms.on || !(sms.sid && sms.token && sms.from) || gate.quiet()) return Promise.resolve(0);
     try { if (services.flushOwed) services.flushOwed(); } catch (e) { stepFailed('the hub\'s own records still owed, looked at before the held texts', e, false); }    
     const tf = textsNow(), cut = Date.now() - 24 * 3600 * 1000, now = atMs || nowH();
@@ -590,6 +599,8 @@ function startHubServer(opts) {
         if (h.combineUntil && h.custId) services.automation.followUp(r, { to: h.to, body: h.body }, h.kind, h.custId);
         return p.status; }); }));
   }
+  /* @sms @switch @startup */
+  function letGoHeld() { if (sms.on || !(opts.env || process.env).DCPOS_V2_SMS_STOPPED || storeProblem()) return 0; const l = textsNow().held.slice(); l.forEach(function (h) { services.record('text.released', h.heldId, { heldId: h.heldId, status: 'withdrawn', error: SMS_OFF.slice(0, 120) }); }); return l.length; }
   /* @sms @switch @customer */
   function broadcastRoute(j, reply, d) {
     if (!sms.on) { reply(200, { ok: false, off: true, error: 'texting is switched off on the hub — no group text was sent. Ask the owner to turn it back on.' }); return; }
@@ -598,17 +609,18 @@ function startHubServer(opts) {
     const text = String(j.body || '').slice(0, 1000); const seen = {}; let nums = [].concat(j.numbers || []).map(function (n) { return String(n || '').replace(/[^0-9]/g, '').slice(-10); }).filter(function (n) { if (n.length !== 10 || seen[n]) return false; seen[n] = 1; return true; });
     if (!text) { reply(200, { ok: false, error: 'empty message' }); return; } if (!nums.length) { reply(200, { ok: false, error: 'no recipients' }); return; } if (nums.length > 2000) nums = nums.slice(0, 2000);
     doors.noteTexts(d.station, nums.length);
-    let sent = 0, skipped = 0, queued = 0; const quiet = gate.quiet(), held = [];
+    let sent = 0, skipped = 0, queued = 0; const quiet = gate.quiet(), held = [], endWork = work.begin('group', nums.length + ' numbers', true);
     Promise.all(nums.map(function (to) { if (gate.optedOut(to)) { skipped++; return Promise.resolve(); } if (quiet) { held.push(to); queued++; return Promise.resolve(); } return gate.send(to, text).then(function (r) { if (r && r.ok) sent++; else skipped++; }); }))
       .then(function () { return holdMany(held, text, 'broadcast'); })
-      .then(function () { reply(200, { ok: true, sent: sent, skipped: skipped, queued: queued, total: nums.length }); }, function (e) { reply(200, { ok: false, sent: sent, skipped: skipped, queued: 0, total: nums.length, error: 'the held texts could not be recorded: ' + String((e && e.message) || e) }); });
+      .then(function () { endWork(); reply(200, { ok: true, sent: sent, skipped: skipped, queued: queued, total: nums.length }); }, function (e) { endWork(); reply(200, { ok: false, sent: sent, skipped: skipped, queued: 0, total: nums.length, error: 'the held texts could not be recorded: ' + String((e && e.message) || e) }); });
   }
   const cardsCfg = opts.cards || { on: process.env.DCPOS_V2_CARDS === 'on' && SHOP.CARDS === 'reader', back: process.env.DCPOS_V2_CARDS === 'on' };
   const CARD_BACK = { refund: 1, 'void': 1, inquire: 1, resolve: 1, settle: 1, held: 1, intent: 1 };
+  const CARD_WORK = { charge: 1, refund: 1, 'void': 1, 'save-card': 1, 'stored-check': 1, verify: 1 };
   const CARD_DATA = opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : process.cwd());
   /* @card @storage — THE VAULT */
   const vault = opts.vault || require('./cardvault').vaultFor({ dataDir: CARD_DATA });
-  try { const vaultWhy = typeof vault.check === 'function' ? vault.check() : null; if (vaultWhy) stepFailed('the card vault (card-vault.json)', new Error(vaultWhy), true, '💳 The hub cannot use its card vault (card-vault.json): ' + vaultWhy + '. No saved card can be charged and no new card is saved until it is fixed — the file is NOT written over, so every saved card is still in it. Fix on the server: chown -R -h dcpos:dcpos /opt/dcpos/data, then systemctl restart dcpos-hub (or restore the file from the backups: SETUP.md) — tell Claude.'); } catch (e) {   }
+  try { const vaultWhy = typeof vault.check === 'function' ? vault.check() : null; if (vaultWhy) stepFailed('the card vault (card-vault.json)', new Error(vaultWhy), true, '💳 The hub cannot use its card vault (card-vault.json): ' + vaultWhy + '. No saved card can be charged and no new card is saved until it is fixed — the file is NOT written over, so every saved card is still in it. Fix on the server: chown -R -h dcpos:dcpos /opt/dcpos/data, then systemctl restart dcpos-hub (or restore the file from the backups: SETUP.md). The steps are below.'); } catch (e) {   }
   const cardsM = require('../aggregates/cards');
   const cardsMemo = { head: -1, cf: null };
   /* @card — the saved cards' public faces as the hub holds them now */
@@ -839,6 +851,7 @@ function startHubServer(opts) {
     delete j.access;
     const look = action === 'held' && SHOP.CARDS === 'own';
     if (!cardsCfg.on && !look && !(cardsCfg.back && Object.prototype.hasOwnProperty.call(CARD_BACK, action))) { send(res, 200, { ok: false, off: true, error: SHOP.CARDS === 'own' && (action === 'refund' || action === 'void') ? 'This card was run on the reader, and the hub\'s line to that card company is off, so nothing was given back. The owner can turn that line on at the server (DCPOS_V2_CARDS=on), or give the money back another way.' : 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); return; }
+    if (work.closing() && CARD_WORK[action]) { send(res, 200, { ok: false, off: true, error: 'The hub is starting again, so nothing was sent to the card. Try again in half a minute.' }); return; }
     if ((j.provider || 'cardpointe') !== 'cardpointe') { send(res, 400, { ok: false, error: 'v2 takes cards through CardPointe only' }); return; }
     if (wholeCentsRefusal(action, j, res)) return;
     req.v2station = d.station || 'device';
@@ -888,6 +901,7 @@ function startHubServer(opts) {
       const vr = vault.get(cardId);
       if (!vr) { send(res, 200, { ok: false, error: 'That saved card is not in the hub\'s vault (removed, or never copied from the older system) — nothing was charged. Take the card another way.' }); return; }
       j.token = vr.token; ctx.cardId = cardId;
+      if (face && face.expAt && face.exp) { ctx.exp = String(face.exp).replace(/\D/g, '').slice(0, 4); ctx.expiry = ctx.exp; }
       if (!ctx.exp && !ctx.expiry) { ctx.exp = vr.exp; ctx.expiry = vr.exp; }
       if (j.store == null && ctx.store == null && vr.store) ctx.store = vr.store;
     }
@@ -900,10 +914,11 @@ function startHubServer(opts) {
     if (action === 'void' && voidByKey(j, req, res)) return;   /* @card */
     if (action === 'refund' || (action === 'charge' && ctx.entry === 'keyed')) cardLogAfter(action === 'refund' ? 'refund' : 'keyed', j, ctx, req, res);   /* @card */
     if (action === 'save-card' || (action === 'verify' && j.present && !cardId)) res.__cardFilter = vaultIn(ctx);
+    if (CARD_WORK[action]) { const back = action === 'refund' || action === 'void'; work.untilAnswered(back ? 'refund' : 'card', res, back ? ((action === 'void' ? 'a void' : '$' + (Math.round(Number(j.amount) || 0) / 100).toFixed(2)) + (ctx.orderId ? ' on ticket ' + String(ctx.orderId).slice(0, 40) : '')) : '', back); }
     cardKit().payAction(action, j, req, res);
   }
   /* @sms @switch @hub — the hub's own texts */
-  function smsInternal(to, body, kind, custId, orderIds) { if (!sms.on) return Promise.resolve({ ok: false, off: true, refused: 'texting is switched off on the hub — nothing was sent. Ask the owner to turn it back on.' }); if (!(sms.sid && sms.token && sms.from)) return Promise.resolve({ ok: false, error: 'Twilio is not set up on the hub' });
+  function smsInternal(to, body, kind, custId, orderIds) { if (!sms.on) return Promise.resolve({ ok: false, off: true, refused: SMS_OFF }); if (!(sms.sid && sms.token && sms.from)) return Promise.resolve({ ok: false, error: 'Twilio is not set up on the hub' });
     const t10 = String(to || '').replace(/[^0-9]/g, '').slice(-10), b = String(body || '').slice(0, 1000); if (t10.length !== 10 || !b) return Promise.resolve({ ok: false, error: 'a text needs a 10-digit number and words' });
     const keep = !!HOURS_KINDS[kind] && !!custId;
     return gatedOut(t10, b, keep ? kind : 'auto', keep ? String(custId).slice(0, 64) : null, keep ? orderIds : null); }
@@ -920,7 +935,7 @@ function startHubServer(opts) {
     };
     timedJobs[name] = job; return job;
   }
-  const services = require('./services').servicesFor(hub, { env: opts.env || process.env, dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), send: send, now: opts.now, sendText: smsInternal, retryText: function (w) { return smsRetry(w); }  , retryKept: function (w) { return smsKept(w); }  , stationTrust: function (st, at) { return hub.stationTrust(st, at); }, notify: hubNotify  ,
+  const services = require('./services').servicesFor(hub, { work: work, textsOn: function () { return !!sms.on || !(opts.env || process.env).DCPOS_V2_SMS_STOPPED; }  , env: opts.env || process.env, dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), send: send, now: opts.now, sendText: smsInternal, retryText: function (w) { return smsRetry(w); }  , retryKept: function (w) { return smsKept(w); }  , stationTrust: function (st, at) { return hub.stationTrust(st, at); }, notify: hubNotify  ,
     onFault: function (where, e) { stepFailed(where, e, false); },
     journalDir: opts.dataDir ? path.join(opts.dataDir, 'hub-services') : (opts.db ? opts.db + '.services' : null) });
   const autoTimer = (services.automation.on || services.automation.shop()) && !opts.noTimer ? every(timed('automation', function () { return services.automation.tick(); }), TIMERS.automation.every, 0) : null;
@@ -979,8 +994,9 @@ function startHubServer(opts) {
   /* @garment @storage */
   const photoLedger = require('./photometa').ledgerFor({ dataDir: path.dirname(PHOTO_DIR), photoDir: PHOTO_DIR, send: send, reqKeyOk: adminOk, keyErr: function () { return 'an operator key is required'; } });
   const mail = require('./mail').mailFor({ env: opts.env || process.env, send: send, tls: opts.tls, https: opts.mailHttps });
+  ['post', 'send'].forEach(function (k) { const f = mail[k]; mail[k] = function () { return work.during('mail', f.apply(mail, arguments)); }; });
   /* @card @portal */
-  const links = require('./links').linksFor({ hub: hub, send: send, dataDir: CARD_DATA, env: opts.env || process.env, cardsOn: function () { return !!cardsCfg.on; }, vault: vault, cardKit: cardKit, cardsFold: cardsFold,
+  const links = require('./links').linksFor({ work: work, hub: hub, send: send, dataDir: CARD_DATA, env: opts.env || process.env, cardsOn: function () { return !!cardsCfg.on; }, vault: vault, cardKit: cardKit, cardsFold: cardsFold,
     /* @sms @permission */
     textDoor: function (d, cid, to10, dry) {
       if (!d) return 'not sent: this device is not enrolled at the hub';
@@ -1006,8 +1022,8 @@ function startHubServer(opts) {
   /* @card @money @error */
   function moneyCheckFailed(label, why, r, again) {
     const found = r && r.found ? Number(r.found) || 0 : 0, mailFailed = !!(r && r.emailError && found);
-    if (r && r.ok !== false && !r.emailError && r.pullErrors) { stepFailed(label + ' (days not read)', why, false, 'The ' + label + ' ran, but CardPointe did not answer for ' + r.pullErrors + ' of the days it reads (the last week\'s settlements). What it could read was checked; tomorrow\'s check reads the whole week again. If this comes back every day, tell Claude.'); return; }
-    stepFailed(label, why, true, 'The ' + label + ' ' + (mailFailed ? 'found ' + found + ' item' + (found === 1 ? '' : 's') + ' for the owner but could not e-mail ' + (found === 1 ? 'it' : 'them') : 'could not finish') + ': ' + OBS.scrub(why) + '. ' + again + ' Until then nobody is warned of what it watches — tell Claude, who can run it by hand.');
+    if (r && r.ok !== false && !r.emailError && r.pullErrors) { stepFailed(label + ' (days not read)', why, false, 'The ' + label + ' ran, but CardPointe did not answer for ' + r.pullErrors + ' of the days it reads (the last week\'s settlements). What it could read was checked; tomorrow\'s check reads the whole week again. If this comes back every day, call the card company. The steps are below.'); return; }
+    stepFailed(label, why, true, 'The ' + label + ' ' + (mailFailed ? 'found ' + found + ' item' + (found === 1 ? '' : 's') + ' for the owner but could not e-mail ' + (found === 1 ? 'it' : 'them') : 'could not finish') + ': ' + OBS.scrub(why) + '. ' + again + ' Until then nobody is warned of what it watches. The steps are below.');
   }
   const dupAlarm = require('./dupalarm').alarmFor({ dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, mail: mail, now: opts.now, logged: doorLog  ,
     onFault: function (where, why, r) { moneyCheckFailed('7 PM duplicate-charge check', why, r, 'It tries again every 10 minutes until midnight.'); } });
@@ -1024,9 +1040,10 @@ function startHubServer(opts) {
     x = x || {}; const day = OBS.dayOf(Date.now()), why = OBS.scrub(x.error);
     if (step === 'copy') {
       tellOnce({ key: 'offsite:' + day, kind: 'offsite', note: 'The off-site copy of the hub (the encrypted copy the shop PC pulls each night) was not written: ' + why + '. The hub tries again within the hour.' });
-      if (x.streak >= 2) tellOnce({ key: 'offsite-failing:' + day, kind: 'offsite-failing', note: 'The off-site copy of the hub has failed ' + x.streak + ' times in a row (' + why + '). Until it works no fresh copy of the shop leaves the server — if the server were lost, the newest work would be lost with it. A person should look today; tell Claude.' });
-    } else if (step === 'restore-check') tellOnce({ key: 'restore-check:' + day, kind: 'restore-check', note: 'The weekly restore check FAILED: the newest off-site copy could not be restored and proven to be the shop\'s own (' + why + '). A copy that cannot be restored is not a backup. A person should look today; tell Claude.' });
-    else if (step === 'no-key') tellOnce({ key: 'offsite:no-key:' + day, kind: 'offsite', note: 'No copy of the hub leaves the server: the backup key (DCPOS_V2_BACKUP_KEY) is not set in dcpos.env. Tell Claude.' });
+      if (x.streak >= 2) tellOnce({ key: 'offsite-failing:' + day, kind: 'offsite-failing', note: 'The off-site copy of the hub has failed ' + x.streak + ' times in a row (' + why + '). Until it works no fresh copy of the shop leaves the server — if the server were lost, the newest work would be lost with it. A person should look today. The steps are below.' });
+    } else if (step === 'restore-check') tellOnce({ key: 'restore-check:' + day, kind: 'restore-check', note: 'The weekly restore check FAILED: the newest off-site copy could not be restored and proven to be the shop\'s own (' + why + '). A copy that cannot be restored is not a backup. A person should look today. The steps are below.' });
+    else if (step === 'no-key') tellOnce({ key: 'offsite:no-key:' + day, kind: 'offsite', note: 'No copy of the hub leaves the server: the backup key (DCPOS_V2_BACKUP_KEY) is not set in dcpos.env. The steps are below.' });
+    else if (step === 'not-collected') tellOnce({ key: 'offsite-not-collected:' + Math.floor((Number(x.at) || 0) / 86400000), kind: 'offsite-not-collected', note: 'The locked copies of the shop have not been collected for ' + x.days + ' days: the office computer that takes them away from the server is off, asleep or signed out. Nothing is lost while the server is well, but the newest copy kept anywhere else is ' + x.days + ' days old. The steps are below.' });
     else if (step === 'photos') tellOnce({ key: 'offsite:photos:' + day, kind: 'offsite', note: (Number(x.failed) || 0) + ' garment photo(s) could not be copied for the off-site backup (' + why + '). The hub tries again in 10 minutes.' });
   }
   const offsite = require('./offsite').offsiteFor({ dataDir: path.dirname(PHOTO_DIR), dbFile: opts.db || null, photoDir: PHOTO_DIR, store: store, hub: hub, env: opts.env || process.env, now: opts.now, alert: offsiteFailed, limits: opts.offsiteLimits   });
@@ -1047,14 +1064,14 @@ function startHubServer(opts) {
   function snapshotFailed(err) {
     snapFails++; const day = OBS.dayOf(Date.now()), why = OBS.scrub(err);
     tellOnce({ key: 'backup:' + day, kind: 'backup', note: 'The hourly snapshot of every fact on the hub failed: ' + why + '. The hub tries again in 10 minutes; every tablet still holds its own copy.' });
-    if (snapFails >= 2) tellOnce({ key: 'backup-failing:' + day, kind: 'backup-failing', note: 'The hourly snapshot of the hub has failed ' + snapFails + ' times in a row (' + why + ') — new work is in no snapshot on the server. The disk may be full. A person should look today; tell Claude.' });
+    if (snapFails >= 2) tellOnce({ key: 'backup-failing:' + day, kind: 'backup-failing', note: 'The hourly snapshot of the hub has failed ' + snapFails + ' times in a row (' + why + ') — new work is in no snapshot on the server. The disk may be full. A person should look today. The steps are below.' });
   }
   /* @audit @archive */
   function sealNow(now) {
     now = now || Date.now();
     try { const s = chain.seal(), v = chain.verify(); chainLast = { at: now, ok: s.ok && v.ok, problems: s.said.concat(v.said).filter(function (l) { return /⛔|❌/.test(l); }).slice(0, 8) }; if (!chainLast.ok) console.error('  ⚠ tamper seal: ' + chainLast.problems.join(' | ')); }
     catch (e) { chainLast = { at: now, ok: false, problems: ['the seal could not run: ' + e.message] }; console.error('  ⚠ tamper seal: ' + e.message); }
-    if (!chainLast.ok) tellOnce({ key: 'seal:' + OBS.dayOf(Date.now()), kind: 'seal', note: 'The tamper seal over the hub\'s own records (the card log, the error record, the tap trail) found a problem: ' + chainLast.problems.slice(0, 2).map(OBS.scrub).join(' | ') + '. A record may have been changed or cut short. Tell Claude.' });
+    if (!chainLast.ok) tellOnce({ key: 'seal:' + OBS.dayOf(Date.now()), kind: 'seal', note: 'The tamper seal over the hub\'s own records (the card log, the error record, the tap trail) found a problem: ' + chainLast.problems.slice(0, 2).map(OBS.scrub).join(' | ') + '. A record may have been changed or cut short. The steps are below.' });
     return chainLast;
   }
   const bkTimer = opts.db && !opts.noTimer ? every(timed('backups', function () { return backupTick(); }), TIMERS.backups.every, TIMER_TURNS.backup) : null;
@@ -1093,6 +1110,9 @@ function startHubServer(opts) {
   }
   /* @trail @storage */
   function tabletTrail(rows, station) { const t = tabletLog(station, 'trail', function () { return trail.trailAppend(rows, station); }, trail.wrote); return t.why ? 0 : t.out; }
+  /* @hub @owner @switch */
+  const ownerDoors = require('./ownerdoors').ownerDoorsFor({ work: work, dataDir: path.dirname(PHOTO_DIR), env: opts.env || process.env, doors: doors, log: doorLog, revoke: hub.revoke, stations: function () { return hub.watch().stations; }, waitMs: opts.restartWaitMs,
+    cardBusy: function () { try { return cardKit().cardHeldList().some(function (x) { return x.state === 'inflight'; }); } catch (e) { return false; } }, restart: typeof opts.restart === 'function' ? opts.restart : null });
   /* @hub @station @storage */
   function cfgLogBytes() { try { return fs.statSync(path.join(path.dirname(PHOTO_DIR), 'station-config-log.jsonl')).size; } catch (e) { return 0; } }
   const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
@@ -1100,9 +1120,10 @@ function startHubServer(opts) {
   const dupTimer = mail.on && !opts.noTimer ? every(timed('dupChargeAlarm', function () { dupAlarm.dupAlarmTick(); return dupAlarm.dupAlarmCatchUp(); }), TIMERS.dupChargeAlarm.every, TIMER_TURNS.alarms) : null;
   /* @card @money @watchdog */
   const alarmBoot = (fundTimer || dupTimer) ? setTimeout(function () { try { if (fundTimer) funding.fundAlarmTick(); if (dupTimer) { dupAlarm.dupAlarmTick(); dupAlarm.dupAlarmCatchUp(); } } catch (e) { stepFailed('the money checks\' first look after the start', e, true); } }, opts.alarmBootMs || 15000) : null;
+  if (!opts.noTimer || opts.openWork) { work.leftOver().forEach(function (x) { tellOnce({ key: 'work-cut-off:' + x.kind + ':' + x.at, kind: 'work-cut-off', note: x.note }); }); try { letGoHeld(); } catch (e) { stepFailed('letting go of the texts that waited when texting was stopped', e, false); } }
   const flushTimer = sms.on && !opts.noTimer ? every(timed('heldTexts', function () { return flushHeld(); }), TIMERS.heldTexts.every, 0) : null;    
   const combineTimer = sms.on && !opts.noTimer ? every(timed('readyCombine', function () { return flushHeld(null, true); }, READY_COMBINE_TICK_MS), READY_COMBINE_TICK_MS, 0) : null;        
-  const jobs = require('./hubjobs').jobsFor({ on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
+  const jobs = require('./hubjobs').jobsFor({ work: work  , on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
     cards: { on: !!cardsCfg.on, pay: payInternal },   /* @card — the billing day's monthly auto-charge */
     view: hub.view ? function (agg) { return hub.view(agg); } : null, tell: tellOnce });
   const jobsTimer = jobs.on && !opts.noTimer ? every(timed('jobs', function () { return jobs.tick(); }), TIMERS.jobs.every, TIMER_TURNS.jobs) : null, jobsBoot = jobsTimer ? setTimeout(timed('jobs', function () { return jobs.tick(); }), 8000) : null;
@@ -1117,8 +1138,8 @@ function startHubServer(opts) {
   /* @hub @watchdog */
   const osWatchOn = opts.osWatch === true || (opts.osWatch !== false && String((opts.env || process.env).DCPOS_V2_MEMWATCH || '') === 'on');
   const osWatch = require('./oswatch').oswatchFor({ dataDir: path.dirname(PHOTO_DIR), notify: function (a) { hubNotify(a); }, now: opts.now });
-  const osTimer = osWatchOn && !opts.noTimer ? every(timed('osUpdates', function () { osWatch.tick(); }), TIMERS.osUpdates.every, 0, true) : null;
-  if (osWatchOn) { try { osWatch.tick(); } catch (e) { console.log('  🐧 the updates watch could not read its log: ' + ((e && e.message) || e)); } }
+  const osTimer = osWatchOn && !opts.noTimer ? every(timed('osUpdates', function () { osWatch.tick(); osWatch.auditTick(); }), TIMERS.osUpdates.every, 0, true) : null;
+  if (osWatchOn) { try { osWatch.tick(); osWatch.auditTick(); } catch (e) { console.log('  🐧 the updates watch could not read its log: ' + ((e && e.message) || e)); } }
   /* @hub @error @email — AN ALERT GOES OUT */
   const URGENT = ['store-unreadable', 'store-inconsistent', 'witness-lost', 'store-refusing', 'revoked-use', 'id-collision', 'card-recovered', 'card-unconfirmed', 'card-unbooked', 'paylink-billed', 'crash', 'memory-high', 'memory-critical'], mailedAt = [];
   URGENT.push.apply(URGENT, OBS.URGENT_KINDS);
@@ -1126,13 +1147,15 @@ function startHubServer(opts) {
   function alertMailFailed(a, why, capped) {
     const day = OBS.dayOf(Date.now());
     if (capped) { tellOnce({ key: 'alert-email:limit:' + day, kind: 'alert-email', note: 'More than 12 urgent alerts came in one hour, so the hub stopped e-mailing them to the owner for the rest of that hour (the latest: "' + String(a.kind || 'alert') + '"). Every one is on this list — something big is wrong; look now.' }); return; }
-    tellOnce({ key: 'alert-email:' + day, kind: 'alert-email', note: 'The hub could not e-mail the owner about the urgent alert "' + String(a.kind || 'alert') + '" (' + OBS.scrub(why) + '). It is on this list instead. The e-mail settings may need a look — tell Claude.' });
+    tellOnce({ key: 'alert-email:' + day, kind: 'alert-email', note: 'The hub could not e-mail the owner about the urgent alert "' + String(a.kind || 'alert') + '" (' + OBS.scrub(why) + '). It is on this list instead. The e-mail settings may need a look. The steps are below.' });
   }
   URGENT.push('refund-volume');
   URGENT.push('store-rewound');
   URGENT.push('text-volume');
   URGENT.push('email-volume');
   URGENT.push('os-update-failed');
+  URGENT.push('offsite-not-collected');
+  URGENT.push('weekly-audit');
   URGENT.push('shop-files-open');
   URGENT.push('money-on-voided');
   URGENT.push('guard-fault');
@@ -1141,7 +1164,7 @@ function startHubServer(opts) {
     const to = String((mail.kit && mail.kit.GM && mail.kit.GM.bcc) || ''); if (!mail.on || !to) return null;
     const t = Date.now(); while (mailedAt.length && t - mailedAt[0] > 3600e3) mailedAt.shift(); if (mailedAt.length >= 12) { alertMailFailed(a, null, true); return null; } mailedAt.push(t);
     const e = function (s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
-    return Promise.resolve(mail.send({ to: [to], subject: '⚠ '+SHOP.SHORT+' hub: ' + String(a.kind || 'alert') + ' — a person should look today', html: '<p><b>' + e(a.kind) + '</b></p><p>' + e(a.note) + '</p><p>It is listed on a tablet: Admin → Devices → Hub alerts, until someone marks it seen.</p>' })).then(function (r) { if (r && r.ok === false && !r.off) alertMailFailed(a, r.error || 'the mail server said no'); return r; }, function (err) { alertMailFailed(a, err); return null; });
+    return Promise.resolve(mail.send({ to: [to], subject: '⚠ '+SHOP.SHORT+' hub: ' + String(a.kind || 'alert') + ' — a person should look today', html: '<p><b>' + e(a.kind) + '</b></p><p>' + e(a.note) + '</p>' + (function (p) { return '<p><b>What to do: ' + e(p.title) + '</b></p>' + GUIDE.stepsHtml(p, e); })(GUIDE.pageFor(a.kind))   + '<p>It is listed on a tablet: Admin → Devices → Hub alerts, until someone marks it seen.</p>' })).then(function (r) { if (r && r.ok === false && !r.off) alertMailFailed(a, r.error || 'the mail server said no'); return r; }, function (err) { alertMailFailed(a, err); return null; });
   }
   alertFan = function (a, r) {
     if (TF.LIST_ONLY_KINDS.indexOf(String(a.kind)) < 0) { try { errs.errAppend([{ ts: Number(a.ts) || Date.now(), msg: '[hub] ' + String(a.kind || 'alert') + ': ' + String(a.note || '').slice(0, 380), src: 'hub', kind: 'invariant', screen: 'hub' }], 'hub'); } catch (e) {} }
@@ -1307,7 +1330,7 @@ function startHubServer(opts) {
       const pname = url.slice(1);
       fs.readFile(path.join(PUBLIC_DIR, pname), function (err, buf) {
         if (err) { send(res, 404, { refused: 'no such page' }); return; }
-        if (/\.html$/.test(pname)) buf = pages.fill(buf);
+        if (/\.html$/.test(pname)) buf = pages.fill(buf, storesNow());    
         res.writeHead(200, Object.assign({ 'content-type': PUBLIC_FILES[pname], 'cache-control': 'no-store', 'content-length': buf.length }, (pname === 'card.html' || pname === 'pay.html') ? CARD_PAGE_HEADERS : {})); res.end(buf);
       });
       return;
@@ -1368,6 +1391,9 @@ function startHubServer(opts) {
     { method: 'POST', path: '/v2/setup-claim', auth: 'none', body: true, handler: function (url, req, res, j) { setup.claim(j, req, res); return; } },
     { method: 'POST', path: '/v2/pull', auth: 'own', judge: 'the hub itself: hub.pull answers an unknown, revoked or ended key with its refusal', body: true, handler: function (url, req, res, j) { let pa; try { pa = hub.pull(j.token, j.cursor, j.epoch, j.limit, typeof j.at === 'string' ? j.at : undefined, j.info); } catch (e) { syncSeen('pull', j.token, null); throw e; } syncSeen('pull', j.token, pa);
         sendZ(req, res, 200, Object.assign(pa, { build: servedBuild(), reloadAt: RELOAD.at || 0, band: bandFor(j.token), scope: scopeFor(j.token) })); return; } },
+    { method: 'POST', path: '/v2/owner/restart', auth: 'grant', door: 'hub-restart', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.restart(j, dr)); return; } },
+    { method: 'POST', path: '/v2/owner/cut-off', auth: 'grant', door: 'device-off', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.cutOff(j, dr)); return; } },
+    { method: 'POST', path: '/v2/owner/switch', auth: 'grant', door: 'switch', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.stop(j, dr)); return; } },
     { method: 'POST', path: '/v2/reload-all', auth: 'grant', door: 'reload', body: true, handler: function (url, req, res, j, dr) {
         const rd = doors.check('reload', j.grant, dr.station, {}); if (!rd.ok) { send(res, 200, { ok: false, refused: rd.refused, error: rd.refused, pin: true, door1093: 'reload' }); return; }
         RELOAD = { at: Date.now(), by: String((rd.who && rd.who.name) || j.by || dr.station || '').slice(0, 60), note: String(j.note || '').slice(0, 200) };
@@ -1432,6 +1458,8 @@ function startHubServer(opts) {
         const why = require('./authority').repriceWhy({ orderId: String(j.orderId || '').slice(0, 64), was: Number(j.was), readyAt: j.readyAt == null ? null : Number(j.readyAt), actor: String(j.actor || '').slice(0, 64) }, null, { live: function (a) { return hub.view(a); }, view: function (a) { return hub.view(a); } }, hub.view('staff'));
         send(res, 200, why ? { ok: false, refused: true, error: why } : { ok: true }); return;
     } },
+    { method: 'POST', path: '/v2/reminders/run', auth: 'device', judge: 'hub/services.js remindersBy: the person named has the reports right; texting on and not stopped, an open day; what is due is the hub\'s own plan, each mark used once', body: true, handler: function (url, req, res, j) {
+        send(res, 200, services.automation.remindersBy({ actor: String(j.actor || '').slice(0, 64), look: j.look === true, smsOn: !!sms.on })); return; } },
     { method: 'POST', path: ['/v2/client-error', '/v2/client-errors'], auth: 'device', body: true, handler: function (url, req, res, j, de) {
         if (url === '/v2/client-error') { const er = Array.isArray(j.rows) ? j.rows : [], tl = tabletLog(de.station, 'errors', function () { return errs.errAppend(er, de.station); }, errs.wrote), stored = tl.why ? 0 : tl.out; if (faults) { try { faults.errors(de.station, er); } catch (e) {} }
           send(res, 200, tl.why ? { ok: true, stored: 0, kept: 0, refused1095: tl.why } : { ok: true, stored: stored }); return; }
@@ -1497,7 +1525,7 @@ function startHubServer(opts) {
         Object.keys(w.stations).forEach(function (k) { const x = w.stations[k]; st[k] = { enrolled: !!x.enrolled, lastPull: x.lastPull || 0, behind: x.behind || 0, facts: x.facts || 0, refusing: (x.refusedLast || 0) > 0 }; if (x.clockAt) { st[k].clockSkew = x.clockSkew || 0; st[k].clockWrong = !!x.clockWrong; } if (x.strandedOwes) { st[k].stranded = x.strandedOwes; st[k].strandedMore = !!x.strandedMore; } if (x.rescueUntil) st[k].rescueUntil = x.rescueUntil; });
         Object.keys(w.stations).forEach(function (k) { buildOf(st[k], w.stations[k]); });
         send(res, 200, { ok: true, build: servedBuild(), alerts: { open: alertList.openCount(), list: alertList.list({ limit: 50 }) }, jobs: jobsNow(), you: dv.station, rescueUntil: dv.rescue ? (dv.until || 0) : 0, band: hub.bandOf(dv.station), head: w.head, stations: st, backup: offsite.backupState() /* @backup — the Admin 💾 box */, switches: { texting: !!sms.on, twilioSet: !!(sms.sid && sms.token && sms.from), cards: !!cardsCfg.on,
-          cardpointeSet: !!(envS.DCPOS_CARDPOINTE_SITE && envS.DCPOS_CARDPOINTE_MID && envS.DCPOS_CARDPOINTE_USER && envS.DCPOS_CARDPOINTE_PASS), email: !!mail.on, emailSet: mail.configured(), fundingSet: !!funding.cpFundConfigured(), quickbooksSet: !!qbo.qbConfigured(), dropboxSet: !!String(envS.DCPOS_DROPBOX_KEY || ''), automation: !!services.automation.on, publicForms: !!services.on.forms, inboundTexts: !!services.on.texts }, newShop: hub.view('staff').employees.length ? undefined : true   });
+          cardpointeSet: !!(envS.DCPOS_CARDPOINTE_SITE && envS.DCPOS_CARDPOINTE_MID && envS.DCPOS_CARDPOINTE_USER && envS.DCPOS_CARDPOINTE_PASS), email: !!mail.on, emailSet: mail.configured(), fundingSet: !!funding.cpFundConfigured(), quickbooksSet: !!qbo.qbConfigured(), dropboxSet: !!String(envS.DCPOS_DROPBOX_KEY || ''), automation: !!services.automation.on, publicForms: !!services.on.forms, inboundTexts: !!services.on.texts }, owner: ownerDoors.state()  , newShop: hub.view('staff').employees.length ? undefined : true   });
         return;
     } },
     { method: 'POST', path: '/v2/first-day', auth: 'device', judge: 'nobody on the hub\'s own record, and a form that is whole (core/firstday.js notWhole): after the first owner every form is refused', body: true, handler: function (url, req, res, j) {
@@ -1589,7 +1617,7 @@ function startHubServer(opts) {
       const host = opts.host || '127.0.0.1', port = server.address().port;
       bootInfo = OBS.bootFor(bootStart, Date.now());
       if (bootInfo.slow) tellOnce({ key: 'boot-slow:' + OBS.dayOf(Date.now()), kind: 'boot-slow', note: OBS.sayBoot(bootInfo) });
-      resolve({ url: 'http://' + host + ':' + port, port: port, hub: hub, store: store, server: server, automation: services.automation, flushHeld: flushHeld, gate: gate, mail: mail, dupAlarm: dupAlarm, funding: funding, qbo: qbo, backups: backups, offsite: offsite, chain: chain, backupTick: backupTick, sealNow: sealNow, anchor: anchor, jobs: jobs, vault: vault, cardsFold: cardsFold, reads: { texts: textsNow, orders: ordersNow, money: moneyNow, optout: optoutNow, track: services.reads.track, books: services.reads.books }  , cardPay: payInternal, cardWatch: cardWatchTick  , links: links, doorStats: function () { return Object.assign({}, inflight); }, doorTable: ROUTES  ,
+      resolve({ url: 'http://' + host + ':' + port, port: port, work: work, hub: hub, store: store, server: server, automation: services.automation, flushHeld: flushHeld, gate: gate, mail: mail, dupAlarm: dupAlarm, funding: funding, qbo: qbo, backups: backups, offsite: offsite, chain: chain, backupTick: backupTick, sealNow: sealNow, anchor: anchor, jobs: jobs, vault: vault, cardsFold: cardsFold, reads: { texts: textsNow, orders: ordersNow, money: moneyNow, optout: optoutNow, track: services.reads.track, books: services.reads.books }  , cardPay: payInternal, cardWatch: cardWatchTick  , links: links, doorStats: function () { return Object.assign({}, inflight); }, doorTable: ROUTES  ,
         notify: hubNotify, tabletFaults: faults  , watch: watch, timers: jobsNow, runTimer: function (n) { const f = timedJobs[n]; if (f) f(); return !!f; }, boot: function () { return bootInfo; }, health: healthNow, cardKit: cardKit, cardRecovered: cardRecovered,
         close: function () { conflictsBeforeStop(); endRun(); if (alarmBoot) clearTimeout(alarmBoot); if (jobsBoot) clearTimeout(jobsBoot);
           [autoTimer, linkTimer, bkTimer, fundTimer, dupTimer, flushTimer, combineTimer, jobsTimer, sweepTimer, watchCardTimer, memTimer, osTimer, watchTimer].forEach(stopEvery);
@@ -1611,15 +1639,25 @@ if (require.main === module) {
   const arg = function (k, d) { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
   const db = arg('--db', null), port = Number(arg('--port', 8790)), host = arg('--host', '127.0.0.1'), devMode = process.argv.indexOf('--dev') >= 0;
   const noTimer = process.argv.indexOf('--no-timer') >= 0;
+  /* @hub @startup */
+  (function () {
+    const env = process.env, limit = Math.round(require('v8').getHeapStatistics().heap_size_limit / 1048576), con = typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
+    const mb = Math.round(Math.min(require('os').totalmem(), con > 0 ? con : Infinity) / 1048576);
+    if (env.DCPOS_V2_MEMWATCH !== 'on' || env.DCPOS_V2_HEAP_SET || noTimer || typeof process.execve !== 'function' || mb * 0.75 <= limit) return;
+    const want = Math.floor(mb * 0.93); console.log('  this server has ' + mb + ' MB and the hub was started with ' + limit + ' MB: starting again with ' + want + ' MB');
+    try { process.execve(process.execPath, [process.execPath, '--max-old-space-size=' + want].concat(process.execArgv.filter(function (a) { return a.indexOf('--max-old-space-size') !== 0; }), process.argv.slice(1)), Object.assign({}, env, { DCPOS_V2_HEAP_SET: '1' })); } catch (e) { console.log('  ⚠ it could not start itself again: ' + e.message); }
+  })();
+  if (db) { const st = require('./ownerdoors').applyStopped(process.env, process.env.DCPOS_V2_DATA || path.dirname(db)), off = Object.keys(st); if (off.length) console.log('  ⏸ stopped from a tablet (Admin → Integrations turns it on again): ' + (st.unreadable ? 'the list of stopped switches cannot be read (' + st.unreadable + '), so all four are off' : off.join(', '))); }
+  let stop = null;
   if (!db) { console.error('usage: node hub/server.js --db <file.db> [--port 8790] [--host 127.0.0.1] [--no-timer]   (admin key: DCPOS_V2_ADMIN_KEY)'); process.exit(2); }
-  startHubServer({ db: db, port: port, host: host, dev: devMode, noTimer: noTimer, notify: function (a) { console.log('  ⚠ ' + a.kind + ': ' + (a.note || '')); },
+  startHubServer({ db: db, port: port, host: host, dev: devMode, noTimer: noTimer, restart: process.env.INVOCATION_ID && !noTimer ? function () { if (stop) stop(); } : null, notify: function (a) { console.log('  ⚠ ' + a.kind + ': ' + (a.note || '')); },
     bootStartAt: BOOT_AT, watch: process.env.DCPOS_V2_WATCH !== 'off' })
     .then(function (s) {
       guard.attach(s.notify);
       console.log('v2 hub on ' + s.url + ' · store ' + db + ' · epoch ' + s.hub.epoch + ' · head ' + s.hub.head + (noTimer ? ' · timers off (a trial start: no backup, alarm, job or sweep runs)' : '') + (process.env.DCPOS_V2_ADMIN_KEY ? '' : ' · ⚠ no DCPOS_V2_ADMIN_KEY: operator routes closed'));
       const bt = s.boot(); if (bt) console.log('  started in ' + (bt.ms / 1000).toFixed(1) + ' s (a deploy waits ' + Math.round(bt.windowMs / 1000) + ' s; said as an alert past ' + Math.round(bt.limitMs / 1000) + ' s)');
       const sw = switchSummary(process.env); console.log('  build ' + readBuild() + ' · switches: ' + sw.line); sw.problems.forEach(function (p) { console.log('  ⚠ ' + p); });
-      const stop = function () { s.close().then(function () { process.exit(0); }); };
+      let going = false; stop = function () { if (going) return; going = true; s.work.close(); s.work.idle(20000).then(function (all) { if (!all) console.log('  ⚠ stopped with work still open'); return s.close(); }).then(function () { process.exit(0); }); };
       process.on('SIGTERM', stop); process.on('SIGINT', stop);
     })
     .catch(function (e) { console.error('v2 hub did not start: ' + e.message); process.exit(1); });

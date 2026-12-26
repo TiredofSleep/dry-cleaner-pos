@@ -151,6 +151,7 @@ function booksAnswer(db){
 }
   return { twSigOk: twSigOk, twYesish: twYesish, smsForwardCopy: smsForwardCopy, twSigRefuse: twSigRefuse, last10: last10, trackRateOk: trackRateOk, botPost: botPost, botBody: botBody, trackStatusLabel: trackStatusLabel, trackAnswer: trackAnswer, booksAnswer: booksAnswer, geocodeSearch: geocodeSearch };
 }
+const TWDS = require('../core/textwords');
 const SHOP = require('../core/shop');
 const STORES = require('../core/stores');
 const nodeCrypto = require('crypto'), nodeHttp = require('http'), nodeHttps = require('https'), nodeFs = require('fs'), nodePath = require('path'), nodeOs = require('os');
@@ -257,11 +258,12 @@ function booksFrom(money, of, tillF) {
 }
 const READY_SWEEP_FROM = Date.parse('2026-09-21T05:00:00Z'), ASM_HOLD_CAP_MS = 60 * 60000;
 /* @route @sms */
-function routeConfirmBodyV1(dateISO) {
+function routeConfirmBodyV1(dateISO, book) {
   var p = String(dateISO || '').split('-'); var mo = +p[1] || 0, d = +p[2] || 0, y = p[0] || '';
   var M = ['', 'Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'];
   var suf = (d % 100 >= 11 && d % 100 <= 13) ? 'th' : (d % 10 === 1 ? 'st' : d % 10 === 2 ? 'nd' : d % 10 === 3 ? 'rd' : 'th');
-  return 'We have confirmed your pickup request for ' + (M[mo] || '') + ' ' + d + suf + ', ' + y + '.';
+  const w = TWDS.own(book, 'yes'), on = (M[mo] || '') + ' ' + d + suf + ', ' + y; if (w) return TWDS.fill(w, { date: on });
+  return 'We have confirmed your pickup request for ' + on + '.';
 }
 const JOURNAL_ASIDE = 4 * 1024 * 1024;
 /* @hub @fold — what a hub reader folds */
@@ -277,6 +279,7 @@ function automationFor(hub, record, sendText, o) {
   const need = function (m) { return require('../' + m); };
   /* @hub @switch @bag */
   const shopNow = function () { if (on) return true; try { return !!(o.dataDir && require('fs').existsSync(require('path').join(o.dataDir, 'SWITCHED'))); } catch (e) { return false; } };
+  const textsOn = function () { return typeof o.textsOn !== 'function' || !!o.textsOn(); };
   /* @hub @storage */
   function heldByHub(e) { return !!(e && e.id && hub.get([e.id]).length); }
   /* @hub @storage */
@@ -318,9 +321,9 @@ function automationFor(hub, record, sendText, o) {
   /* @sms @route @log — the Tuesday route reminder */
   async function reminder(now) {
     const t = new Date(now); if (t.getDay() !== 2 || t.getHours() < 18 || t.getHours() >= 22) return 'not the window';
-    const F = folds(); if (!(F.book.sms && F.book.sms.enabled)) return 'texting is off';
+    const F = folds(); if (!(F.book.sms && F.book.sms.enabled) || !textsOn()) return 'texting is off';
     const rk = need('core/route').kitFor(F.book, F.orders, F.customers, F.money, []), wed = rk.routeWeds(1)[0];
-    const pb = need('aggregates/pricebook'), shut = pb.closedDay(F.book, now) || pb.closedDay(F.book, Date.parse(wed + 'T12:00:00')); if (shut) return 'closed for ' + shut + ' — no route reminder';
+    const pb = need('aggregates/pricebook'), shut = pb.closedDay(F.book, now) || pb.closedDay(F.book, Date.parse(wed + 'T12:00:00')); if (shut) return 'closed for ' + shut + ' — no route reminder'; const rs = STORES.routeStoreId != null && F.book.stores ? F.book.stores[String(STORES.routeStoreId)] : null; if (rs && rs.retired) return rs.name + ' is closed — no route reminder';    
     const late = lateClaim === wed;
     if (F.book.routeRemindFor === wed && !late) return 'already claimed';
     if (F.book.routeRemindFor !== wed) { const claim = record('pricebook.settings.set', 'settings', { routeRemindFor: wed });
@@ -328,7 +331,8 @@ function automationFor(hub, record, sendText, o) {
     lateClaim = null;
     const remindedAt = function (id) { const c = F.customers.filter(function (x) { return x.id === id; })[0]; return (c && c.routeRemindAt) || 0; };
     const run = need('core/texts').routeReminderRunLogged(F.book, F.customers, remindedAt, wed), list = run.list;
-    for (let i = 0; i < list.length; i++) { const s = list[i]; record('customer.edited', s.custId, { custId: s.custId, set: { routeRemindAt: now } }); await textOut('routeremind', s.custId, { sent: true, to: s.to, body: s.body }, []); }
+    const end = o.work ? o.work.begin('route', '', true) : function () {};
+    try { for (let i = 0; i < list.length; i++) { const s = list[i]; record('customer.edited', s.custId, { custId: s.custId, set: { routeRemindAt: now } }); await textOut('routeremind', s.custId, { sent: true, to: s.to, body: s.body }, []); } } finally { end(); }
     routeRunLog(run.log);
     return list.length;
   }
@@ -363,7 +367,7 @@ function automationFor(hub, record, sendText, o) {
       const rk = rkOf(), day = rk.defaultRouteDay();
       record('customer.edited', c.id, { custId: c.id, set: { needsPickup: true, pickupDate: day, routeYesAt: +m.ts || now }, log: routeYesLog(rk, c.id, m.body, day) }); added++;
       yesMemo[m.id || (from + '|' + m.ts)] = 1;
-      await textOut('routeconfirm', c.id, need('core/texts').notifyText('routeconfirm', routeConfirmBodyV1(day), c.id, F.book, F.orders, F.customers, F.money), []);
+      await textOut('routeconfirm', c.id, need('core/texts').notifyText('routeconfirm', routeConfirmBodyV1(day, F.book), c.id, F.book, F.orders, F.customers, F.money), []);
     }
     return added;
   }
@@ -423,6 +427,7 @@ function automationFor(hub, record, sendText, o) {
         put('failed', tr.rescueAt ? 'Not sent: it reached the hub while a reconnect code (hand-in only) was open for that tablet. Text them from a connected tablet if it still matters.'
           : tr.revokedSince ? 'Not sent: that tablet\'s access was revoked after it wrote this. Text them from a connected tablet if it still matters.'
           : 'Not sent: that tablet is no longer connected to the hub. Text them from a connected tablet if it still matters.'); n++; continue; }
+      if (w.kind === 'reminder') { put('not-sent', 'Not sent: the hub sends the reminders by itself each morning'); n++; continue; }
       const old = now - (+w.at || 0) > WAIT_MAX_MS;
       if (old && !(w.kind === 'ready' && ids.length)) { put('failed', tooOld); n++; continue; }
       if (w.kind === 'ready' && ids.length) {
@@ -450,27 +455,47 @@ function automationFor(hub, record, sendText, o) {
     return n;
   }
   let uncLate = null;
+  /* @sms @rack @price @storage @log */
+  function remindNow(now, by) {
+    const plan = need('core/reminderplan').planFor(folds(), now), who = by ? by.id : null;
+    const line = { type: 'audit.logged', key: 'uncollected', payload: { job: 'uncollected', type: plan.log.type, detail: ((by ? 'Run by hand · ' : '') + String(plan.log.detail)).slice(0, 600) }, actor: who };
+    if (by && o.recordWhole([line])) return null;
+    const landed = Object.create(null), end = o.work ? o.work.begin('uncollected', '', true) : function () {};
+    try { plan.facts.forEach(function (f) { const e = record(f.type, f.key, f.payload, who); if (heldByHub(e)) landed[f.payload.orderId] = 1; });
+      plan.repriced.forEach(function (r) { record('order.detailed', r.orderId, r.payload, who); }); } catch (e) { end(); throw e; }
+    const go = async function () { let sent = 0;
+      try { for (let i = 0; i < plan.texts.length; i++) { const x = plan.texts[i];
+        if (!x.orderIds.some(function (id) { return landed[id]; })) continue;
+        await textOut('reminder', x.custId, { sent: true, to: x.to, body: x.body }, x.orderIds); sent++; } } finally { end(); }
+      if (!by) record(line.type, line.key, line.payload);
+      plan.problems.forEach(function (p) { console.log('  📦 ' + p); fault('the uncollected reminders', new Error(p)); });
+      return sent; };
+    return { plan: plan, done: go() };
+  }
+  /* @sms @price @report @permission */
+  function remindersBy(q) {
+    const now = nowMs(), staff = hub.view ? hub.view('staff') : null, who = staff && q.actor ? staff.byId.get(String(q.actor)) : null, no = function (w) { return { ok: false, refused: w }; };
+    if (!who || who.active === false || !need('core/staff').can(who, 'reports', staff.rolePerms)) return no('Run reminders needs the reports right');
+    const B0 = bookNow(), shut = need('aggregates/pricebook').closedDay(B0, now);
+    if (!(B0.sms && B0.sms.enabled) || !textsOn() || !q.smsOn) return no('📵 Texting is off, so no reminder went and no storage fee was added');
+    if (shut) return no('Closed for ' + shut + ': the reminders go by themselves on the next open day. Nothing was sent.');
+    const out = function (p) { return { ok: true, texts: p.texts.length, fees: p.repriced.length, marked: p.facts.length, waiting: p.waiting, said: p.log.detail, problems: p.problems }; };
+    if (q.look) return out(need('core/reminderplan').planFor(folds(), now));
+    const r = remindNow(now, who); if (!r) return no('The hub could not write that down, so no reminder went and no storage fee was added. Try again.');
+    r.done.catch(function (e) { fault('the uncollected reminders', e); }); return out(r.plan);
+  }
   /* @sms @rack @price @storage @log — once a day in shop hours */
   async function uncollected(now) {
     const t = new Date(now); if (t.getHours() < 9 || t.getHours() >= 19) return 'not the window';
     const day = t.getFullYear() + '-' + pad(t.getMonth() + 1) + '-' + pad(t.getDate());
     const B0 = bookNow(), late = uncLate === day;
     if (B0.uncollectedRunFor === day && !late) return 'already ran today';
-    if (!(B0.sms && B0.sms.enabled)) return 'texting is off';
+    if (!(B0.sms && B0.sms.enabled) || !textsOn()) return 'texting is off';
     const shut = need('aggregates/pricebook').closedDay(B0, now); if (shut) return 'closed for ' + shut + ' — the reminders wait for the next open day';
     if (B0.uncollectedRunFor !== day) { const claim = record('pricebook.settings.set', 'settings', { uncollectedRunFor: day });
       if (!heldByHub(claim)) { uncLate = day; return 'the claim did not land (the hub store refused it) — nothing sent'; } }
     uncLate = null;
-    const plan = need('hub/uncollected').planFor(folds(), now);
-    const landed = Object.create(null);
-    plan.facts.forEach(function (f) { const e = record(f.type, f.key, f.payload); if (heldByHub(e)) landed[f.payload.orderId] = 1; });
-    plan.repriced.forEach(function (r) { record('order.detailed', r.orderId, r.payload); });
-    let sent = 0;
-    for (let i = 0; i < plan.texts.length; i++) { const x = plan.texts[i];
-      if (!x.orderIds.some(function (id) { return landed[id]; })) continue;
-      await textOut('reminder', x.custId, { sent: true, to: x.to, body: x.body }, x.orderIds); sent++; }
-    record('audit.logged', 'uncollected', { job: 'uncollected', type: plan.log.type, detail: String(plan.log.detail).slice(0, 600) });
-    plan.problems.forEach(function (p) { console.log('  📦 ' + p); fault('the uncollected reminders', new Error(p)); });
+    const run = remindNow(now), plan = run.plan, sent = await run.done;
     return { day: day, texts: sent, charges: plan.repriced.length, marked: plan.facts.length, noNumber: plan.noNumber };
   }
   /* @bag @hub @clock — the day's bags close by schedule */
@@ -488,6 +513,7 @@ function automationFor(hub, record, sendText, o) {
   /* @hub @sms @archive @storage — once a minute */
   async function tick() {
     if (busy || !shopNow()) return null;
+    if (o.work && o.work.closing()) return null;
     const sp = storeProblem(); if (sp) return { paused: sp };
     if (o.flushOwed) o.flushOwed();
     busy = true;
@@ -500,7 +526,7 @@ function automationFor(hub, record, sendText, o) {
     catch (e) { console.log('  ⏰ the automatic work stopped this minute: ' + e.message); fault('the automatic work (the evening texts, the route reminder, the day\'s bags)', e); return { error: e.message }; }
     finally { busy = false; }
   }
-  return { on: on, shop: shopNow, tick: tick, folds: folds, reminder: reminder, yesCheck: yesCheck, uncollected: uncollected, backstop: backstop, waitingTexts: waitingTexts, autoClose: autoClose, archive: archiveJob, archiveWatch: archiveWatch, followUp: followUp };
+  return { on: on, shop: shopNow, tick: tick, folds: folds, reminder: reminder, yesCheck: yesCheck, uncollected: uncollected, remindersBy: remindersBy, backstop: backstop, waitingTexts: waitingTexts, autoClose: autoClose, archive: archiveJob, archiveWatch: archiveWatch, followUp: followUp };
 }
 const STOP = ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'], START = ['START', 'UNSTOP', 'YES'];
 const FORM_DAY_CAP = 50, FORM_OPEN_DAYS = 7, SMS_BODY_MAX = 16 * 1024;
@@ -530,10 +556,10 @@ function servicesFor(hub, opts) {
   let S = null, booksCache = null, trackMemo = null;
   /* @hub @fact — the hub's own station writes its facts STRAIGHT to the hub */
   /* @hub @storage — the hub's own station */
-  function record(type, key, payload) {
+  function record(type, key, payload, who) {
     if (!S) { S = stationM.makeStation({ id: 'hub-services', persist: o.journalDir ? fileStore(o.journalDir) : null, now: o.now }); syncM.attach(S, hub); }
     else if (!S.accessToken) syncM.attach(S, hub);   /* @hub @storage */
-    const e = S.record(type, key, payload, o.now ? { at: o.now() } : undefined); S.commit('hub-services'); return e;    
+    const e = S.record(type, key, payload, o.now || who ? Object.assign(o.now ? { at: o.now() } : {}, who ? { actor: who } : {}) : undefined);     S.commit('hub-services'); return e;    
   }
   /* @hub @storage — THE HUB HOLDS IT */
   function held(e) { return !!(e && e.id && hub.get([e.id]).length); }
@@ -560,8 +586,9 @@ function servicesFor(hub, opts) {
     if (!S.accessToken) { const t = hub.enroll('hub-services', { by: 'setup' }); if (t) S.setAccess(t); }
     if (!S.accessToken) return 'disk';
     const T = stationM.makeStation({ id: 'hub-services', now: o.now });
-    let made; try { made = list.map(function (x) { return T.record(x.type, x.key, x.payload, o.now ? { defer: true, at: o.now() } : { defer: true }); }); } catch (e) { return String((e && e.message) || e); }
-    const r = hub.receive({ station: 'hub-services', token: S.accessToken, events: made }, { whole: true }), acks = (r && r.eventAcks) || [], no = acks.filter(function (a) { return !a.ok && !/^whole:/.test(a.reason); })[0];
+    let made; try { made = list.map(function (x) { return T.record(x.type, x.key, x.payload, Object.assign({ defer: true }, o.now ? { at: o.now() } : {}, x.actor ? { actor: x.actor } : {})); }); } catch (e) { return String((e && e.message) || e); }
+    let r = null; try { r = hub.receive({ station: 'hub-services', token: S.accessToken, events: made }, { whole: true }); } catch (e) { return 'disk'; }
+    const acks = (r && r.eventAcks) || [], no = acks.filter(function (a) { return !a.ok && !/^whole:/.test(a.reason); })[0];
     if (no) return /^storage:/.test(no.reason) ? 'disk' : no.reason;
     if (!made.length || acks.length !== made.length || !made.every(held)) return (r && r.refused) || 'disk';
     if (S.clock) S.clock.observe(made[made.length - 1].hlc); return '';
@@ -740,7 +767,7 @@ function servicesFor(hub, opts) {
     S = stationM.makeStation({ id: 'hub-services', persist: fileStore(o.journalDir), now: o.now }); syncM.attach(S, hub);
     return { asideTo: name, facts: mine.length, bytes: size };
   }
-  const automation = automationFor(hub, record, o.sendText || function () { return Promise.resolve({ ok: false, off: true, refused: 'no sender' }); }, { on: envv.DCPOS_V2_AUTOMATION === 'on', now: o.now, flushOwed: flushOwed, onFault: o.onFault, retryText: o.retryText, retryKept: o.retryKept, stationTrust: o.stationTrust  ,
+  const automation = automationFor(hub, record, o.sendText || function () { return Promise.resolve({ ok: false, off: true, refused: 'no sender' }); }, { on: envv.DCPOS_V2_AUTOMATION === 'on', recordWhole: recordWhole, now: o.now, flushOwed: flushOwed, onFault: o.onFault, retryText: o.retryText, retryKept: o.retryKept, stationTrust: o.stationTrust  , textsOn: o.textsOn, work: o.work  ,
     dataDir: dataDir, recordBatch: recordBatch, archiveDays: Number(envv.DCPOS_V2_ARCHIVE_DAYS) || 400 });
   return { route: route, on: on, kit: k, automation: automation, record: record, held: held, recordKept: recordKept, observe: observe, reoffer: reoffer, recordBatch: recordBatch, recordWhole: recordWhole, flushOwed: flushOwed, rotateJournal: rotateJournal, station: function () { return S; }, trackHits: function () { return Object.keys(trackHits).length; }, trackGuard: function () { return trackGuard.size(); }, reads: { track: trackNow, books: booksNow }   };
 }

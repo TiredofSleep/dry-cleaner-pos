@@ -19,6 +19,9 @@ registry.registerType('shelf.added', { creates: ['id'], aggregate: AGG, tier: 'i
 registry.registerType('shelf.removed', { aggregate: AGG, tier: 'immediate',
   doc: 'A file taken off the 📄 Signs & forms shelf: the hub deletes the file; the record stays. payload {id, title? (for the Activity log), by?}.',
   validate: function (p) { if (!(typeof p.id === 'string' && ID.test(p.id))) return 'id names the shelf item'; if (!shOpt(p.title, 80) || !shOpt(p.by, 60)) return 'a field is too long'; return null; } });
+registry.registerType('shelf.retitled', { aggregate: AGG, tier: 'immediate',
+  doc: 'A file on the 📄 Signs & forms shelf given a new name by the owner or a manager: the file itself is the same. payload {id, title, was? (its name before, for the Activity log), by?}.',
+  validate: function (p) { if (!(typeof p.id === 'string' && ID.test(p.id))) return 'id names the shelf item'; if (!shText(p.title, 80)) return 'a title of up to 80 characters'; if (!shOpt(p.was, 80) || !shOpt(p.by, 60)) return 'a field is too long'; return null; } });
 /* @admin @fold — a fact's stamp, copied */
 function shStamp(h) { return h ? { t: h.t, c: h.c, id: h.id } : h; }
 const INC = {
@@ -30,6 +33,9 @@ const INC = {
     if (e.type === 'shelf.added') { if (s.byId.has(p.id)) return;
       const it = { id: p.id, title: String(p.title).trim(), fileId: p.fileId, name: p.name, by: p.by || '', ws: p.ws || '', store: p.store || '', at: e.at, actor: e.actor == null ? '' : String(e.actor), hlc: shStamp(e.hlc), removed: false };
       s.byId.set(p.id, it); s.list.push(it); return; }
+    if (e.type === 'shelf.retitled') { const it = s.byId.get(p.id);
+      if (!it) { s.notes.push({ kind: 'orphan', eventId: e.id, why: 'a shelf item ' + p.id + ' renamed that this copy does not hold' }); return; }
+      it.title = String(p.title).trim(); return; }
     if (e.type === 'shelf.removed') { const it = s.byId.get(p.id);
       if (!it) { s.notes.push({ kind: 'orphan', eventId: e.id, why: 'a shelf item ' + p.id + ' taken off that this copy does not hold' }); return; }
       if (it.removed) return; it.removed = true; it.removedBy = p.by || ''; it.removedAt = e.at; }

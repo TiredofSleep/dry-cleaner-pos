@@ -10,7 +10,7 @@ function claimsFile(dataDir) {
 /* @hub @email @storage — the hub's scheduled jobs */
 function jobsFor(o) {
   const mail = o.mail, on = !!o.on && !!(mail && mail.on), claims = o.claims || claimsFile(o.dataDir);
-  const base = { on: !!o.on, mail: mail, events: o.events, record: o.record, held: o.held, now: o.now, dataDir: o.dataDir, claims: claims, cards: o.cards, view: o.view, tell: o.tell };        
+  const base = { on: !!o.on, mail: mail, events: o.events, record: o.record, held: o.held, now: o.now, dataDir: o.dataDir, claims: claims, cards: o.cards, view: o.view, tell: o.tell, work: o.work };        
   const billing = require('./billing').billingFor(base);
   const readycheck = require('./readycheck').readyCheckFor(base);
   const digest = require('./digest').digestFor(base);
@@ -21,7 +21,7 @@ function jobsFor(o) {
   async function step(name, job, out) { try { out[name] = await job.check(); } catch (e) { out[name] = { error: String((e && e.message) || e) }; console.log('  ⏰ the hub\'s ' + name + ' job stopped: ' + out[name].error); } }
   /* @hub @storage — one look by every job in turn */
   async function tick() {
-    if (!on || busy) return null;
+    if (!on || busy || (o.work && o.work.closing())) return null;
     const sp = o.storeProblem ? o.storeProblem() : null; if (sp) return { paused: sp };   /* @hub @storage */
     busy = true; const out = {};
     try {

@@ -68,7 +68,7 @@ function memoryWords(m, j) {
 function sayMemory(m, j, kind, other) {
   const words = memoryWords(m, j), what = words.charAt(0).toUpperCase() + words.slice(1) + (m.swapMB ? ' (' + m.swapMB + ' MB of the hub pushed out to swap)' : '') + '.' +
     (j.by === 'machine' && other ? ' The biggest other process on the server: ' + other.name + (other.unit ? ' (' + other.unit + ')' : '') + ', pid ' + other.pid + ', using ' + other.rssMB + ' MB.' : '');
-  if (kind === 'memory-critical') return what + ' It will run out soon. Restart the hub (the shop keeps working on the tablets and they catch up) and tell Claude — something is holding memory it should let go.';
+  if (kind === 'memory-critical') return what + ' It will run out soon. Restart the hub (the shop keeps working on the tablets and they catch up). The steps are below.';
   if (kind === 'memory-high') return what + ' A person should look today: if it keeps climbing it runs out tonight. A restart clears it; the climb itself is the thing to fix.';
   return what + ' Nothing is wrong yet — it is said now so a climb is seen early (memory-history.jsonl beside the data has the curve).';
 }

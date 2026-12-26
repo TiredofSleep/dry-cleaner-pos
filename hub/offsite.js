@@ -347,8 +347,15 @@ function offsiteFor(o) {
     return gone;
   }
   /* @backup @hub — every 10 minutes from the hub's timer */
+  /* @backup @watchdog */
+  function noteCollected(now) {
+    let s; try { s = fsM.statSync(pathM.join(dataDir, 'offsite', ARTIFACT)); } catch (e) { return; }
+    const v = readJ(verifyFile), own = v && s.atimeMs >= (v.at || 0) - 60000 && s.atimeMs <= (v.at || 0) + 30 * 60000;
+    if (s.atimeMs > s.mtimeMs + 2 * 60000 && !own && s.atimeMs > (st.collectedAt || 0)) { st.collectedAt = Math.round(s.atimeMs); saveState(); }
+    if (st.collectedAt && now - st.collectedAt > 3 * DAY) tellFail('not-collected', { at: st.collectedAt, days: Math.floor((now - st.collectedAt) / DAY) });
+  }
   function tick(now) {
-    now = now || nowFn(); sweepScratch(now);
+    now = now || nowFn(); sweepScratch(now); noteCollected(now);
     const last = st.last && st.last.at || 0, head = o.hub ? o.hub.head : 0;
     if (!pass()) { if (!st.last || st.last.error !== 'no key') { st.last = { at: now, ok: false, error: 'no key' }; saveState(); log('  ⚠ backup: DCPOS_V2_BACKUP_KEY is not set — no copy of the shop leaves the server'); } tellFail('no-key'); return Promise.resolve({ off: true }); }
     if (closed) return Promise.resolve({ closed: true });
@@ -391,6 +398,7 @@ function offsiteFor(o) {
     if (v) { const days = (now - (v.at || 0)) / DAY; out = { ok: !!v.ok, at: v.at || 0, ageDays: Math.round(days * 10) / 10, stale: days > 9, customers: (v.counts && v.counts.customers) || 0, orders: (v.counts && v.counts.orders) || 0, invariants: v.invariants || '', error: v.error || undefined }; }
     else out = { ok: null, never: true };
     try { const s = fsM.statSync(pathM.join(dataDir, 'offsite', ARTIFACT)); const a = (now - s.mtimeMs) / DAY; out.artifactAt = Math.round(s.mtimeMs); out.artifactAgeDays = Math.round(a * 10) / 10; out.artifactStale = a > 2; out.artifactBytes = s.size; } catch (e) {   }
+    if (st.collectedAt) { out.collectedAt = st.collectedAt; out.collectedDays = Math.floor((now - st.collectedAt) / DAY); }
     if (!pass()) { out.ok = false; out.error = 'DCPOS_V2_BACKUP_KEY is not set on the hub, so no copy of the shop leaves the server'; }
     else if (st.last && !st.last.ok) { out.ok = false; out.error = 'the last copy was not written: ' + st.last.error; }
     return out;

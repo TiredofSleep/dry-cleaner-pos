@@ -146,7 +146,9 @@ function setsSavedAddress(p) { return !!p && typeof p === 'object' && SAVED_ADDR
 const SETTINGS_RIGHTS = { splitSize: 'settings', washFoldCents: 'settings', acctHoldDays: 'settings', rackMode: 'settings', promiseDays: 'settings', billingDay: 'settings',
   storagePct: 'settings', washFoldLoadCents: 'settings', stainSeconds: 'settings', rushDays: 'settings', reminderDays: 'settings', storageDays: 'settings', autoClose: 'settings',
   holidays: 'settings', prefLists: 'settings', sms: 'settings', cardFee: 'settings', supportUrl: 'settings', print: 'settings', bibleVerse: 'settings', hslFree: 'prices',
-  numbering: 'owner', autoBillMonth: 'owner', taxFiled: 'owner', taxFiledAs: 'owner', routeRemindFor: 'owner', uncollectedRunFor: 'owner', statementRun: 'reports|customers', routes: '' };
+  plantDays: 'settings', rushPlantDays: 'settings', drawerFloats: 'settings', cashRound: 'settings', reviewCreditCents: 'settings',
+  textWords: 'settings'  , vacPaid: 'owner', minWage: 'owner',
+  payRules: 'owner'  , numbering: 'owner', autoBillMonth: 'owner', taxFiled: 'owner', taxFiledAs: 'owner', routeRemindFor: 'owner', uncollectedRunFor: 'owner', statementRun: 'reports|customers', routes: '' };
 const SETTINGS_PINLESS = ['statementRun', 'routes'];
 /* @permission @settings @hub */
 function settingsRuled(p) { return (!!p && typeof p === 'object') ? Object.keys(SETTINGS_RIGHTS).filter(function (k) { return p[k] != null; }).map(function (k) { return { key: k, right: SETTINGS_RIGHTS[k] }; }) : []; }
@@ -154,13 +156,16 @@ function settingsRuled(p) { return (!!p && typeof p === 'object') ? Object.keys(
 function settingsPinChecked(p) { return settingsRuled(p).some(function (r) { return SETTINGS_PINLESS.indexOf(r.key) < 0; }); }
 /* @permission @order @customer */
 function setsTicketCustomer(p) { return !!p && typeof p === 'object' && !!p.set && typeof p.set === 'object' && Object.prototype.hasOwnProperty.call(p.set, 'custId'); }
+/* @permission @customer @sms */
+function saysTakesTexts(p) { return !!p && typeof p === 'object' && !!p.set && typeof p.set === 'object' && Object.prototype.hasOwnProperty.call(p.set, 'textsOk'); }
 /* @permission @hub @employee — the PIN double check's one question, asked by the hub */
-function pinChecked(type, payload) { return PIN_CHECKED.indexOf(type) >= 0 || (type === 'pricebook.settings.set' && (setsSavedAddress(payload) || settingsPinChecked(payload))) || (type === 'order.set' && setsTicketCustomer(payload)); }
+function pinChecked(type, payload) { return PIN_CHECKED.indexOf(type) >= 0 || (type === 'pricebook.settings.set' && (setsSavedAddress(payload) || settingsPinChecked(payload))) || (type === 'order.set' && setsTicketCustomer(payload)) || (type === 'customer.edited' && saysTakesTexts(payload)); }
 
 module.exports = {
   PIN_CHECKED: PIN_CHECKED, SAVED_ADDRESS_KEYS: SAVED_ADDRESS_KEYS, setsSavedAddress: setsSavedAddress, pinChecked: pinChecked,
   SETTINGS_RIGHTS: SETTINGS_RIGHTS, settingsRuled: settingsRuled, settingsPinChecked: settingsPinChecked,
   setsTicketCustomer: setsTicketCustomer,
+  saysTakesTexts: saysTakesTexts,
   ROLE_PERMS: ROLE_PERMS, ABILITIES: ABILITIES, ABILITY_KEYS: ABILITY_KEYS, ROLES: ROLES, addAbility: addAbility, abilitiesFrom: abilitiesFrom, PIN_ITER: PIN_ITER,
   PIN_ITER_NOW: PIN_ITER_NOW, PIN_ITER_MAX: PIN_ITER_MAX, pinIter: pinIter, pinStale: pinStale, PIN_GUARD: PIN_GUARD, pinLockLeft: pinLockLeft, pinGuardWrong: pinGuardWrong,
   rolePerms: rolePerms, can: can, isOwner: isOwner,

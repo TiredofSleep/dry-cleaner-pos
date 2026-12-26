@@ -17,7 +17,7 @@ var TC_EPOCH=Date.parse('2026-09-01T00:00:00-05:00');
 /* @payroll @timeclock — is this punch ARCHIVED pre-launch history */
 function tcPreLaunch(e){ return !!e && (+e.in||0) < TC_EPOCH; }
 /* @payroll @timeclock — when a shift ended, or now if it is still running */
-function clockEnd(e){ return e.out || Date.now(); }
+function clockEnd(e){ return e.out || ((DB.employees||[]).some(function(x){ return x.id===e.empId&&x.active===false; })?e.in:Date.now()); }
 /* @payroll @timeclock — is someone still clocked in after 24 hours */
 function isStaleOpen(e){ return !e.out && !e.voided && !tcPreLaunch(e) && (Date.now()-(e.in||0))>LONG_OPEN_MS; }    
 /* @payroll — time changes this employee has not yet signed off on */

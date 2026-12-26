@@ -1,12 +1,12 @@
 'use strict';
-const SHOP = require('../core/shop');
+const SHOP = require('./shop');
 const DAY = 86400000;
 /* @rack @port — the old system's carry-overs' effective ready time */
 const SPOT_READY_AT = SHOP.OLD_RACK_SINCE ? Date.parse(SHOP.OLD_RACK_SINCE + 'T05:00:00Z') : 0;
 const SPOT_REASON = 'switched from spot';
-const REMIND_PLEASE = 'Please pick up when you can.';
-/* @sms @storage — the 90-day sentence, the shop's own */
-function remind90(fee) { return !SHOP.UNCLAIMED || (!(fee > 0) && SHOP.UNCLAIMED.indexOf('{fee}') >= 0) ? REMIND_PLEASE : SHOP.UNCLAIMED.replace('{fee}', String(fee)) + ' Please pick up soon.'; }
+const TW = require('./textwords'), REMIND_PLEASE = TW.PLEASE;
+/* @sms @storage — the 90-day sentence */
+function remind90(fee, book) { return TW.late90(book, fee); }
 const REMIND_90 = remind90(10);
 const SAYS_DAYS = 'has been ready ';
 const OLD_WORD = SHOP.OLD_RACK_SINCE ? SHOP.OLD_SYSTEM.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
@@ -37,18 +37,18 @@ function aged(orders) {
   });
 }
 /* @sms @render — the words a reminder goes out with */
-function wordsFor(body, fee) {
-  const b = String(body || ''), i = b.indexOf(SAYS_DAYS);
+function wordsFor(body, fee, book) {
+  const b = String(body || ''), i = b.indexOf(SAYS_DAYS); if (TW.own(book, 'reminder')) return b;
   if (i < 0) return b;
   const days = parseInt(b.slice(i + SAYS_DAYS.length), 10);
   if (!(days >= 90)) return b;
-  return b.indexOf(REMIND_PLEASE) >= 0 ? b.split(REMIND_PLEASE).join(remind90(fee == null ? 10 : fee)) : b;
+  return b.indexOf(REMIND_PLEASE) >= 0 ? b.split(REMIND_PLEASE).join(remind90(fee == null ? 10 : fee, book)) : b;
 }
 /* @price @tax — the rate the order's own store charges */
 function rateFor(book, store) { return require('../aggregates/pricebook').taxRateOf(book, store); }
 /* @sms @rack @price @storage — ONE run's plan over the facts as they are */
 function planFor(F, now) {
-  const um = require('../core/uncollected'), pricing = require('../core/pricing');
+  const um = require('./uncollected'), pricing = require('./pricing');
   const book = F.book, orders = aged(F.orders);
   const spot = orders.filter(function (o) { return isSpotCarryOver(o) && (o.status === 'ready' || o.status === 'assembled') && !o.voided; }).length;
   const lately = toldLately(F, now), waiting = Object.keys(lately).length;
@@ -66,10 +66,10 @@ function planFor(F, now) {
     s.adds.forEach(function (a) { d.orderUpcharges.push({ name: a.name, basis: 'percent', percent: a.percent, reason: 'Storage fee' }); });
     repriced.push({ orderId: o.id, number: o.number, adds: s.adds, payload: Object.assign({ orderId: o.id }, pricing.repriceKeep(o, d, rate).payload) });
   });
-  const tk = require('../core/texts').kitFor(book, F.orders, F.customers, F.money);
+  const tk = require('./texts').kitFor(book, F.orders, F.customers, F.money);
   const counterCust = Object.create(null);
   (F.orders || []).forEach(function (o) { if (o.voided || (o.status !== 'ready' && o.status !== 'assembled')) return; if (!tk.orderIsRoute(tk.v1Order(o))) counterCust[o.custId] = 1; });
-  const all = res.texts.map(function (t) { return { custId: t.custId, to: t.to, body: wordsFor(t.body, book && book.storagePct), orderIds: t.orderIds }; });
+  const all = res.texts.map(function (t) { return { custId: t.custId, to: t.to, body: wordsFor(t.body, book && book.storagePct, book), orderIds: t.orderIds }; });
   const texts = all.filter(function (t) { return counterCust[t.custId]; });
   const onRoute = all.length - texts.length;
   const reached = Object.create(null); res.facts.forEach(function (f) { const o = byId[f.payload.orderId]; if (o && (f.payload.set.remindersSent || []).length) reached[o.custId] = 1; });

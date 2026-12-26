@@ -31,8 +31,9 @@ function backupReport(){
        '<div style="font-weight:800;font-size:17px">'+(t?'⚠ '+esc(t.what):'✓ The newest backup was opened and it works')+'</div>'+
        '<div class="muted" style="font-size:13px;margin-top:3px">'+(t?esc(t.why)+'.':'Not just written — decrypted, counted against this shop, and checked against every rule the live data is held to.')+'</div></div>';
     h+='<table>';
-    if(b.artifactAt) h+='<tr><th>Newest backup written</th><td>'+esc(actTime(b.artifactAt))+(b.artifactAgeDays!=null?' <span class="muted">('+b.artifactAgeDays+' day'+(b.artifactAgeDays===1?'':'s')+' ago — written nightly)</span>':'')+'</td></tr>';
+    if(b.artifactAt) h+='<tr><th>Newest backup written</th><td>'+esc(actTime(b.artifactAt))+(b.artifactAgeDays!=null?' <span class="muted">('+b.artifactAgeDays+' day'+(b.artifactAgeDays===1?'':'s')+' ago — written every hour there is new work)</span>':'')+'</td></tr>';
     if(b.atHuman||b.at) h+='<tr><th>Last proven to restore</th><td>'+esc(b.atHuman||actTime(b.at))+(b.ageDays!=null?' <span class="muted">('+b.ageDays+' day'+(b.ageDays===1?'':'s')+' ago — checked weekly)</span>':'')+'</td></tr>';
+    if(b.collectedAt) h+='<tr><th>Last collected by the office computer</th><td>'+esc(actTime(b.collectedAt))+(b.collectedDays>=3?' <b class="warn">('+b.collectedDays+' days ago — turn that computer on)</b>':'')+'</td></tr>';
     if(b.customers!=null) h+='<tr><th>Customers in the backup</th><td>'+b.customers+'</td></tr>';
     if(b.orders!=null) h+='<tr><th>Orders</th><td>'+b.orders+'</td></tr>';
     if(b.customerDrift) h+='<tr><th>Difference from the live shop</th><td>'+esc(b.customerDrift)+'</td></tr>';
@@ -40,7 +41,7 @@ function backupReport(){
     if(b.error) h+='<tr><th>What went wrong</th><td>'+esc(b.error)+'</td></tr>';
     h+='</table>';
   }
-  h+='<p class="help">The hub encrypts a copy of the whole business every night at 2:30 AM, and every Sunday at 3 AM it opens the newest one and proves it still restores. Each station running the desktop app also keeps its own encrypted copy. ⚠️ The password for those copies lives in the hub and in '+SHOP.OWNER+'\'s password manager — nowhere else, and it is the one thing without which none of them can be opened.</p>';
+  h+='<p class="help">The hub locks a copy of the whole business every hour there is new work, and once a week it opens the newest one and proves it still restores. The office computer collects those copies, so one is always kept away from the server. ⚠️ The password for them lives in the hub and in '+SHOP.OWNER+'\'s password manager — nowhere else, and it is the one thing without which none of them can be opened.</p>';
   modal(h+rowClose());
 }
 /* @screen @hub @storage — the red line on Home when the backups stop proving themselves */
@@ -50,7 +51,7 @@ function backupTroubleHtml(){
     var t=backupTrouble(); if(!t) return '';
     return '<div class="panel" style="margin-top:10px;border:2px solid #c0392b">'+
       '<div style="font-weight:800">💾 '+esc(t.what)+'</div>'+
-      '<div class="muted" style="font-size:13px;margin-top:3px">'+esc(t.why)+'. The shop is fine and nothing is lost — but until this is sorted out, a copy of the business has not been proven to open. Check the newest copy now: SETUP.md, step 6.</div></div>';
+      '<div class="muted" style="font-size:13px;margin-top:3px">'+esc(t.why)+'. The shop is fine and nothing is lost — but until this is sorted out, a copy of the business has not been proven to open. What to do: Admin → Devices → 📖 Owner\'s guide, "An alarm about backups".</div></div>';
   }catch(_e){ return ''; }
 }
   return { backupTrouble: backupTrouble, backupBoxFace: backupBoxFace, backupReport: backupReport, backupTroubleHtml: backupTroubleHtml };

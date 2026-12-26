@@ -92,6 +92,9 @@ function printCommitmentSlip(b){ var cfg=PC('bag'); printRaw(commitmentSlipText(
 /* @press @report — the expected PRESSING date for a set closed on `iso` at counter `ctr` */
 function expectedProdDay(iso,ctr){ var TGT=STORES.isAway(Number(ctr))?SHOP.PRESS_DAY.away:SHOP.PRESS_DAY.plant;
   var d=new Date(iso+'T12:00:00'); if(isNaN(d)) return '';
+  var pd=S().plantDays; if(pd&&pd.length){
+    var w0=d.getDay(); if(STORES.isAway(Number(ctr))) while(d.getDay()!==TGT[w0]) d.setDate(d.getDate()+1); else if(TGT[w0]!==w0) d.setDate(d.getDate()+1);
+    while(pd.indexOf(d.getDay())<0) d.setDate(d.getDate()+1); return isoLocal(d); }
   var tgt=TGT[d.getDay()]; while(d.getDay()!==tgt) d.setDate(d.getDate()+1);
   return isoLocal(d); }
 /* @press @report — "Thu, Sep 10" for the slips */
@@ -359,7 +362,7 @@ function kitFor(v, prod, ctx) {
   const bs = JSON.parse(JSON.stringify(P.list || [])), bLabel = Object.create(null); bs.forEach(function (b) { bLabel[b.id] = b; });
   const os = (v.orders || []).map(function (o) { const x = routeM.v1Order(o, v.money); x.rush = !!o.rush; if (o.prodDay) x.prodDay = o.prodDay; if (o.detailStore != null) x.detailStore = o.detailStore; if (o.rungStore != null) x.rungStore = o.rungStore;
     const bid = (P.batchOf || {})[o.id]; if (bid && bLabel[bid]) { x.batchId = bid; x.batchLabel = bLabel[bid].label; x.batchClosedAt = bLabel[bid].closedAt; } return x; });
-  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }), autoClose: book.autoClose || null };
+  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }), autoClose: book.autoClose || null, plantDays: book.plantDays || null };
   const key = function (b) { const x = Object.assign({}, b); delete x._t; return JSON.stringify(x); }, snapB = Object.create(null), snapP = Object.create(null), open0 = Object.assign({}, P.dayOpen || {});
   bs.forEach(function (b) { snapB[b.id] = key(b); }); os.forEach(function (o) { snapP[o.id] = o.prodDay || ''; });
   const DB = { orders: os, batches: bs, prices: (book.items || []).map(adminM.v1Item), dayOpenMark: Object.assign({}, P.dayOpen || {}), lastAutoClose: book.lastAutoClose || null };

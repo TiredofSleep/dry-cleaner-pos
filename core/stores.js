@@ -1,5 +1,5 @@
 'use strict';
-const TEXTS = ['NAME', 'FULL_NAME', 'SHORT', 'LEGAL_NAME', 'STATE', 'STATE_NAME', 'OWNER', 'OWNER_FULL', 'SITE', 'CUSTOMER_URL', 'HUB_URL'];
+const TEXTS = ['NAME', 'FULL_NAME', 'SHORT', 'LEGAL_NAME', 'STATE', 'STATE_NAME', 'OWNER', 'OWNER_FULL', 'SITE', 'CUSTOMER_URL', 'HUB_URL', 'SERVER_AT', 'SERVER_SITE', 'NODE_CARE', 'SERVICE', 'CHANGE_KEY'];
 /* @input — a detail that is written into pages, slips and texts */
 function plain(v) { return typeof v === 'string' && v.trim() === v && v.length > 0 && v.length <= 120 && !/[<>"\\\r\n]/.test(v); }
 /* @input @settings — is this a time zone this machine knows */
@@ -48,6 +48,7 @@ function wrong(shop) {
   if (shop.UNCLAIMED !== '' && !(plain(shop.UNCLAIMED) && /^[\x20-\x7e]+$/.test(shop.UNCLAIMED))) return 'UNCLAIMED is a sentence in plain letters (it goes in a text), or \'\'';
   if (!shop.ROUTE || !plain(shop.ROUTE.name) || !plain(shop.ROUTE.label)) return 'ROUTE needs its name and its label';
   if (!shop.RIGHTS || ['en', 'es'].some(function (l) { return typeof shop.RIGHTS[l] !== 'string'; })) return 'RIGHTS needs its en and es pages';
+  if (/\{(?:wage|asof)\}/.test(shop.RIGHTS.en + shop.RIGHTS.es) && !(shop.MIN_WAGE && Number.isInteger(shop.MIN_WAGE.cents) && /^20\d\d-(?:0[1-9]|1[0-2])$/.test(String(shop.MIN_WAGE.asOf)))) return 'MIN_WAGE is {cents, asOf: \'2026-07\'}: the rights page names it';
   return null;
 }
 /* @store @route @settings — the answers for one shop's details */
@@ -68,6 +69,12 @@ function from(shop) {
     name: function (id) { return byId[id] ? byId[id].name : ''; },
     /* @store @print — a store's phone line */
     phone: function (id) { return (byId[id] || route || plant).phone; },
+    /* @store @print */
+    phoneIn: function (stores, id) {
+      const rows = Array.isArray(stores) ? stores : Object.keys(stores || {}).map(function (k) { return stores[k]; });
+      const saved = function (n) { const s = rows.filter(function (x) { return x && Number(x.id != null ? x.id : x.storeId) === Number(n); })[0]; return (s && s.phone) || null; };
+      return saved(id) || (byId[id] ? byId[id].phone : saved((route || plant).id) || (route || plant).phone);
+    },
     /* @store @production — is this the store where cleaning happens */
     isPlant: function (id, name) { return Number(id) === plant.id || !!(!byId[id] && name && plantWords.test(name)); },
     /* @store @route — is this the delivery route, not a counter */
@@ -82,6 +89,8 @@ function from(shop) {
     familyOf: function (id) { return counterIds.indexOf(Number(id)) >= 0 ? Number(id) : routeCounter; },
     /* @store @clock — the weekdays the plant takes no pickups, and the other stores' by number */
     plantClosed: Object.freeze(plant.closed.slice()), closedById: Object.freeze(closedElse),
+    /* @store @clock */
+    closedOf: function (id, name) { return (Number(id) === plant.id || (!byId[id] && name && plantWords.test(name)) ? plant.closed : (closedElse[id] || [])).slice(); },
     /* @store @production — a counter that is not the plant */
     isAway: function (id) { return id !== plant.id && counterIds.indexOf(id) >= 0; },
     /* @store @station — which store a tablet's NAME says it is, in the order asked */

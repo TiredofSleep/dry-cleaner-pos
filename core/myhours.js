@@ -124,13 +124,13 @@ function reportHTML(emp, shifts, fixes, o) {
 function queueHTML(pending, o) {
   const opt = o || {}, nameOf = opt.nameOf || function (id) { return id; }, nowOf = opt.shiftNow || function () { return null; };
   if (!pending.length) return '';
-  return '<div class="card"><h2 style="margin:0 0 6px">⏱ Time clock fix requests · ' + pending.length + '</h2><p class="muted" style="margin:0 0 8px">Asked by the employee from the Employee Hub. Approving makes the payroll edit with your PIN (they sign off at their next clock-in, as for any payroll edit); denying changes nothing.</p>' +
+  return '<div class="card"><h2 style="margin:0 0 6px">⏱ Time clock fix requests · ' + pending.length + '</h2><p class="muted" style="margin:0 0 8px">Asked by the employee from the Employee Hub. Approving makes the payroll edit with your PIN (they sign off at their next clock-in, as for any payroll edit); denying changes nothing and asks you why, so they can see it.</p>' +
     pending.slice().sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); }).map(function (f) {
       const cur = f.shiftId ? nowOf(f.shiftId) : null, gone = f.shiftId && (!cur || cur.voided);
       return '<div style="border-top:1px solid var(--line,#ccd);padding:8px 0"><b>' + esc(nameOf(f.empId)) + '</b> <span class="muted">asked ' + esc(new Date(f.ts).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '</span><br>' +
         (f.shiftId ? 'Shift now: ' + (cur ? esc(shiftLine(cur.in, cur.out)) + (cur.voided ? ' <span class="warn">(voided)</span>' : '') : '<span class="warn">no longer on file</span>') + '<br>Asks for: <b>' + esc(shiftLine(f.in, f.out)) + '</b>' : 'Missed shift — add: <b>' + esc(shiftLine(f.in, f.out)) + '</b>') +
         ' <span class="muted">(' + hrs(f.out - f.in) + ')</span><br><span class="muted">“' + esc(f.reason) + '”</span>' +
-        '<div class="row" style="gap:8px;margin-top:6px">' + (gone ? '' : '<button class="go" data-act="adm-fix" data-ok="1" data-id="' + esc(f.id) + '">✅ Approve and fix it</button>') + '<button class="plain" data-act="adm-fix" data-ok="0" data-id="' + esc(f.id) + '">✖ Deny</button></div></div>';
+        '<div class="row" style="gap:8px;margin-top:6px">' + (gone ? '' : '<button class="go" data-act="adm-fix" data-ok="1" data-id="' + esc(f.id) + '">✅ Approve and fix it</button><button class="plain" data-act="adm-fixas" data-id="' + esc(f.id) + '">✏️ Approve with other times</button>'  ) + '<button class="plain" data-act="adm-fix" data-ok="0" data-id="' + esc(f.id) + '">✖ Deny</button></div></div>';
     }).join('') + '</div>';
 }
 module.exports = { periodOf: periodOf, msIn: msIn, hrs: hrs, history: history, words: words, shiftLine: shiftLine, boxTime: boxTime, askable: askable, waitingByShift: waitingByShift,

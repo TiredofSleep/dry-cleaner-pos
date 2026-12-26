@@ -60,6 +60,7 @@
   views = VW.memo(function viewsOnce() {
     return { money: V2.money.working(foldOnce('money'), foldOnce('orders')), orders: foldOnce('orders').working, customers: foldOnce('customers').customers, clock: foldOnce('timeclock'), pricebook: foldOnce('pricebook'), garments: foldOnce('garments'), staff: foldOnce('employees'), cards: foldOnce('cards') };
   });
+  V2.money.cashRule(function () { try { return views().pricebook.cashRound; } catch (e) { return null; } });
   /* @render @fold — one aggregate's answer over this tablet's whole log */
   function logFold(name) { return VW.logFold(name); }
   /* @fold — one aggregate's answer over the whole log, worked out once per new fact */
@@ -82,10 +83,11 @@
   var TILE_PIN = { search: 'Search', quote: 'Quote', checklist: 'Checklist', messages: 'Messages', owed: 'Money owed', customers: 'Customers', detail: 'Detail', assemble: 'Assemble', rack: 'Rack', route: 'Route' };
   TILE_PIN.drawer = 'Drawer'; var TILE_NEED = { drawer: 'drawer' };
   /* @nav @screen — leaving a screen tidies what it held */
-  function leaveTab(t) { if (det && t !== 'detail') detSaveOnLeave();     if (tab === 'qlook') qsDrop();     if (window.__cardRun && t !== tab) { try { cardRunK().closeModal(); } catch (e) {} }     mlView = null; quoteLeave(t); if (tab === 'admin' && t !== 'admin') admLock(); if (tab === 'rack' && t !== 'rack') { rk.pick = null; if (truckOn()) { ls('dcpos-v2-ontruck', null); ls('dcpos-v2-ontruck-off', String(Date.now())); toast('🚚 ON-TRUCK turned off — you left the Rack screen. Scans go to SHELVES again.'); } }     if (tab === 'messages' && t !== 'messages') sh.arm = null;     if (tab === 'assemble' && t !== 'assemble') asmFlushTexts(true); if (tab === 'route' && t !== 'route') { rd.q = ''; rd.form = null; } }    
+  function leaveTab(t) { if (tab === 'qlook') qsDrop(); if (det && t !== 'detail') { detSaveOnLeave(); detPutAway(); }         if (window.__cardRun && t !== tab) { try { cardRunK().closeModal(); } catch (e) {} }     mlView = null; quoteLeave(t); if (tab === 'admin' && t !== 'admin') admLock(); if (tab === 'rack' && t !== 'rack') { rk.pick = null; if (truckOn()) { ls('dcpos-v2-ontruck', null); ls('dcpos-v2-ontruck-off', String(Date.now())); toast('🚚 ON-TRUCK turned off — you left the Rack screen. Scans go to SHELVES again.'); } }     if (tab === 'messages' && t !== 'messages') sh.arm = null;     if (tab === 'assemble' && t !== 'assemble') asmFlushTexts(true); if (tab === 'route' && t !== 'route') { rd.q = ''; rd.form = null; } }    
   /* @nav @permission — a tab opens */
   function openTab(t) {
-    if (det && t !== tab && !detSaveOnLeave()) return;
+    if (det && tab === 'qlook' && t !== tab) { qsDrop(); render(); }
+    if (det && t !== tab && !detSaveOnLeave()) { if (tab !== 'detail') detBack(); return; }
     if (t !== tab) trail('home-tile', t);
     if (t === tab) { if (t === 'messages' && mlView) { mlView = null; render(); } return; }
     if (!TILE_PIN[t]) { leaveTab(t); op = null; tab = t; render(); return; }
@@ -95,6 +97,14 @@
         keysKit().opBegan(emp.id, t, ls(ROUTE_PHONE_KEY) === '1');
         leaveTab(t); op = { empId: emp.id, tab: t }; tileFresh(t); if (t === 'search') { window.__searchOther = false; srch.hsl = null; } if (t === 'owed') owed = { scope: 'all', collect: null, view: owedDoorTake(), mode: null }; tab = t; render(); tileFocus(t); } });
   }
+  /* @detail @nav */
+  function detPutAway() { var o = det && !det.fresh ? detOrder(views()) : null; if (o && !V2.detailedit.canEdit(o) && JSON.stringify([det.draft.lines, det.draft.orderUpcharges]) !== det.open) { window.closeModal(); detKeep(); det = null; } }
+  /* @detail @nav @permission */
+  function detBack() {
+    window.closeModal(); var o = orderById(views(), det.orderId);
+    pinAsk({ title: '👕 ' + (o ? o.number : 'A ticket') + ' is still open on Detail', sub: 'Something on it is not finished. Your PIN goes back to it: finish it, or tap Discard my changes.', ok: 'Open Detail', gate: 'detail screen',
+      go: function detBackGo(emp) { if (tileGate('detail', emp, function () { detBackGo(emp); })) return; leaveTab('detail'); op = { empId: emp.id, tab: 'detail' }; tab = 'detail'; render(); } });
+  }
   /* @nav @screen — the name a PIN box gives the screen */
   function tileName(t) { var d = null; try { d = keysKit().doorAsked(t); } catch (e) {} return d ? d.icon + ' ' + d.label : TILE_PIN[t]; }
   /* @nav @screen @customer — a PIN that opens Customers, Search or Detail opens it CLEAN */
@@ -102,7 +112,7 @@
     if (t === 'customers') { pick.cust = null; pick.q = ''; pick.order = null; pick.pre = null; pick.both = false; }
     if (t === 'search') srch.q = '';
     if (t === 'messages') { bd.view = null; bd.draft = { to: 'owner', with: [], text: '', files: [] }; bd.replyText = ''; bd.replyFiles = []; bd.arm = null; bd.who = ''; bd.fold = {}; sh.draft = { title: '', file: null, auto: false, sending: '' }; sh.arm = null; sh.gen++; sh.busy = 0; }
-    if (t === 'detail') { inDet.q = ''; if (det && !det.fresh) { detSaveOnLeave(); if (det) detKeep(); det = null; } }
+    if (t === 'detail') { inDet.q = ''; if (det && !det.fresh) { detSaveOnLeave(); if (det) { detKeep(); window.closeModal(); } det = null; } }
   }
   /* @nav @screen @input — after a real navigation the caret goes to the screen's search box */
   function tileFocus(t) {
@@ -631,7 +641,9 @@
   }
   var STORE_HOW = 'dcpos-v2-store-how';
   /* @store @station */
-  function setupStoreOptions() { return '<option value="">Work it out from the name</option>' + V2.stores.counterIds.map(function (id) { return '<option value="' + id + '">' + esc(V2.stores.name(id)) + '</option>'; }).join('') + '<option value="all">🏢 All stores</option>'; }
+  function setupStoreOptions() { return '<option value="">Work it out from the name</option>' + V2.stores.counterIds.filter(function (id) { return !storeShut(id); }).map(function (id) { return '<option value="' + id + '">' + esc(V2.stores.name(id)) + '</option>'; }).join('') + '<option value="all">🏢 All stores</option>'; }
+  /* @store */
+  function storeShut(id) { try { var x = views().pricebook.stores[String(id)]; return !!(x && x.retired); } catch (e) { return false; } }
   /* @store @station */
   function storePick(sp) { V2.asmextras.kitFor([], [], {}).setScope(sp, store(), function (k2, val) { if (k2 === 'dcpos_store') ls(KEY.store, val); if (k2 === 'dcpos_allstores') ls('dcpos-v2-allstores', val === '1' ? '1' : null); }); ls(STORE_HOW, 'picked'); }
   /* @store @station */
@@ -854,7 +866,7 @@
     try { fetch('/v2/email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: S.accessToken, toOwner: true, subject: V2.shop.SHORT + ' supply order' + (kind === 'supply-order-copy' ? ' (copy re-sent)' : '') + (first ? ' — ' + first : ''), text: text }) })
       .then(function (r) { return r.json(); }).then(function (j) { if (!j || !j.ok) supCopyNote(j && (j.error || (j.off ? 'e-mail is switched off on the hub' : ''))); }, function (x) { supCopyNote(x); }); } catch (x) { supCopyNote(x); }
   }
-  ['supMove', 'supAddItem', 'supRenameItem', 'supRemoveItem', 'supRestoreItem', 'supSetPar', 'supBump', 'supSetSupplier', 'supSetPhone', 'supClear', 'textSupplyOrder', 'supplyOrderResend', 'supplyOrderView', 'supplyOrderSend'].forEach(function (fn) {
+  ['supMove', 'supAddItem', 'supRenameItem', 'supRemoveItem', 'supRestoreItem', 'supSetPar', 'supBump', 'supSetSupplier', 'supSetPhone', 'supAddSupplier', 'supRenameSupplier', 'supRetireSupplier', 'supClear', 'textSupplyOrder', 'supplyOrderResend', 'supplyOrderView', 'supplyOrderSend'].forEach(function (fn) {
     window[fn] = function () { var v = views(); if (!admEmp(v)) return; var k = supKit(v); if (fn === 'supClear') { Object.keys(supOrder).forEach(function (x) { delete supOrder[x]; }); render(); return; } return k[fn].apply(null, arguments); }; });
   /* @render — one small figure with its label on a Home card */
   function stat(label, value) { return '<div><div class="muted">' + esc(label) + '</div><div class="big num">' + esc(value) + '</div></div>'; }
@@ -1066,7 +1078,7 @@
     w.document.write(V2.myhours.reportHTML(V2.employees.emp(v.staff, id), myShifts(v, id), myFixes(id), { lang: myLang(v, id), sel: Number(sel) })); w.document.close(); w.focus(); w.print(); };
   /* @employee @timeclock @payroll — the Employee Hub kit */
   function hubKit(v, who) { return V2.emphub.kitFor(v.staff, v.clock, logFold('punches'), logFold('timeoff'), { can: function (r) { return !!(who && V2.staff.can(who, r, v.staff.rolePerms)); }, empName: function () { return who ? who.name : ''; }, printText: function (t) { window.printText(t); }, homeStore: function () { return Number(store()) || 1; },
-    verse: !(v.pricebook && v.pricebook.bibleVerse === false), modal: function (h) { window.__v1modal(h); }, closeModal: function () { window.closeModal(); }, val: function (id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }, toast: function (m) { toast(m); }, localStorage: window.localStorage,
+    verse: !(v.pricebook && v.pricebook.bibleVerse === false), minWage: (v.pricebook && v.pricebook.minWage) || null  , modal: function (h) { window.__v1modal(h); }, closeModal: function () { window.closeModal(); }, val: function (id) { var el = document.getElementById(id); return el ? String(el.value || '') : ''; }, toast: function (m) { toast(m); }, localStorage: window.localStorage,
     empHub: function () { window.closeModal(); render(); }, go: function () { window.closeModal(); render(); }, window: window, document: document, logoHdr: function (w) { return V2.stores.logo('alt="' + V2.shop.NAME + '" style="max-width:' + (w || 150) + 'px;height:auto"'); }, onSave: saveAs(function () { return who && who.id; }) }); }
   window.DB = window.DB || { employees: [] }; window.openClock = window.openClock || function () { return null; };
   /* @timeclock @print — a person's own hours on a time slip */
@@ -1168,7 +1180,7 @@
     keysKit().searchScan(srch.q);
   }
   /* @nav @customer — a customer opened */
-  function searchOpenCust(cid) { trailCust(cid); if (tab !== 'customers') leaveTab('customers');   qkFresh(cid);   pick.fromSearch = tab === 'search' || (tab === 'customers' && pick.fromSearch === cid) ? cid : null;   if (op && op.tab === tab) op.tab = 'customers'; tab = 'customers'; pick.cust = cid; pick.q = ''; pick.order = null; render(); bumpMaybe(cid); }
+  function searchOpenCust(cid) { trailCust(cid); var am = tab === 'admin' ? admEmp(views()) : null;     if (tab !== 'customers') leaveTab('customers');   qkFresh(cid);   pick.fromSearch = tab === 'search' || (tab === 'customers' && pick.fromSearch === cid) ? cid : null;   if (am) op = { empId: am.id, tab: 'customers' }; else if (op && op.tab === tab) op.tab = 'customers'; tab = 'customers'; pick.cust = cid; pick.q = ''; pick.order = null; render(); bumpMaybe(cid); }
   /* @customer @nav — opens the new-customer form on the Customers screen with what was typed filled in */
   function searchNewForm(p) { if (tab !== 'customers') leaveTab('customers'); if (op && op.tab === tab) op.tab = 'customers'; tab = 'customers'; pick.cust = null; pick.q = ''; pick.pre = p || null; render(); cfOpen('__new', p || {}); }
   /* @customer @nav — opens a customer's card, replacing whatever box is open */
@@ -1213,7 +1225,7 @@
     (o.lines || []).forEach(function (l, k) { if (li < 0 && String(l.hsl || '').trim() === h) li = k; }); if (li < 0) return false;
     searchOpenCust(o.custId); itemCard(o.id, li); return true; }
   /* @nav */
-  window.go = function (screen, p) { if (screen === 'msglog' || screen === 'messages') { if (tab !== 'messages') { leaveTab('messages'); if (op && op.tab === tab) op.tab = 'messages'; tab = 'messages'; } mlView = screen === 'msglog' ? { cid: (p && p.cid) || null } : null; window.scrollTo(0, 0); render(); return; } if (screen === 'checklist') { ckDate = (p && p.date) || null; renderChecklistTab(); return; } if (screen === 'arcollect' && p && p.cid) { owedCollect(p.cid); return; } if (screen === 'pnp') { owed.view = 'pnp'; owed.collect = null; renderOwed(); return; } if (screen === 'admin' || screen === 'loose') { if (tab !== 'admin') { leaveTab('admin'); tab = 'admin'; } adm.sub = screen === 'loose' ? 'loose' : ((p && p.tab) || 'dash'); if (p && p.tab === 'graphs') admG = { gdays: p.gdays, gstore: p.gstore }; if (p && p.tab === 'theft') { if ('twfrom' in p) admTW.twfrom = p.twfrom; if ('twto' in p) admTW.twto = p.twto; } if (p && p.tab === 'hsl') admHslQ = String(p.hslq || ''); adm.edit = null; render(); return; } if (screen === 'ardash') { leaveTab('owed'); tab = 'owed'; render(); return; } if (screen === 'garment' && p && p.hsl) { srch.hsl = String(p.hsl); window.scrollTo(0, 0); renderSearch(); } else if (screen === 'order' && p && p.orderId) { if (!(p.hsl && routePiece(p.orderId, p.hsl))) window.routeOrder(p.orderId); } };
+  window.go = function (screen, p) { if (screen === 'msglog' || screen === 'messages') { if (tab !== 'messages') { leaveTab('messages'); if (op && op.tab === tab) op.tab = 'messages'; tab = 'messages'; } mlView = screen === 'msglog' ? { cid: (p && p.cid) || null } : null; window.scrollTo(0, 0); render(); return; } if (screen === 'checklist') { ckDate = (p && p.date) || null; renderChecklistTab(); return; } if (screen === 'arcollect' && p && p.cid) { owedCollect(p.cid); return; } if (screen === 'pnp') { owed.view = 'pnp'; owed.collect = null; renderOwed(); return; } if (screen === 'statements' && tab === 'owed') { owed.view = 'statements'; owed.collect = null; window.scrollTo(0, 0); renderOwed(); return; }   if (screen === 'admin' || screen === 'loose') { if (tab !== 'admin') { leaveTab('admin'); tab = 'admin'; } adm.sub = screen === 'loose' ? 'loose' : ((p && p.tab) || 'dash'); if (p && p.tab === 'graphs') admG = { gdays: p.gdays, gstore: p.gstore }; if (p && p.tab === 'theft') { if ('twfrom' in p) admTW.twfrom = p.twfrom; if ('twto' in p) admTW.twto = p.twto; } if (p && p.tab === 'hsl') admHslQ = String(p.hslq || ''); adm.edit = null; render(); return; } if (screen === 'ardash') { leaveTab('owed'); tab = 'owed'; render(); return; } if (screen === 'garment' && p && p.hsl) { srch.hsl = String(p.hsl); window.scrollTo(0, 0); renderSearch(); } else if (screen === 'order' && p && p.orderId) { if (!(p.hsl && routePiece(p.orderId, p.hsl))) window.routeOrder(p.orderId); } };
   (function () { var go0 = window.go, ro0 = window.routeOrder;
     /* @nav @permission — Home's doors */
     window.go = function (screen, p) { if (tab === 'home' && HOME_DOOR[screen] && !(screen === 'messages' && op && op.tab === 'home')) { openTab(HOME_DOOR[screen]); return; } var r = go0(screen, p); if (tab !== 'home' && op && op.tab === 'home') op = null; return r; };
@@ -1247,7 +1259,7 @@
       modal: function (h) { var box = document.getElementById('formbox'); if (!box) { box = document.createElement('div'); box.id = 'formbox'; document.body.appendChild(box); } box.className = 'pin-back'; box.innerHTML = '<div class="card pin-card v1rep cf-card" role="dialog" aria-modal="true">' + h + '</div>'; },
       closeModal: function () { var box = document.getElementById('formbox'); if (box) { box.className = ''; box.innerHTML = ''; } },
       toast: function (t) { toast(t, true); }, can: function (r) { return !!(me && V2.staff.can(me, r, v.staff.rolePerms)); }, isOwner: function () { return !!(me && me.role === 'owner'); }, empName: function () { return me ? me.name : ''; },
-      phoneLookup: function (n) { return tfKit().phoneLookup(n); }, autoCheckLines: function (c) { tfKit().autoCheckLines(c); },
+      textsOk: function () { custTextsOk.apply(null, arguments); },     phoneLookup: function (n) { return tfKit().phoneLookup(n); }, autoCheckLines: function (c) { tfKit().autoCheckLines(c); },
       done: function (facts, newId) {
         var box = document.getElementById('formbox'); if (box) { box.className = ''; box.innerHTML = ''; }
         for (var i = 0; i < facts.length; i++) { if (!rec(facts[i].type, facts[i].key, facts[i].payload)) { render(); return; } }
@@ -1257,7 +1269,14 @@
       } });
     return cfKit;
   }
-  ['saveCustomer', 'ephAdd', 'ephDel', 'ephPrimary', 'ephFlag', 'ephCheck', 'ephLook', 'bmpPhoneCheck', 'acctToggle', 'eRemAdd', 'eRemDel', 'renderEphones', 'renderEReminders', 'custBumperSave', 'custBumperSkip', 'addrType'].forEach(function (n) { window[n] = function () { if (cfKit) return cfKit[n].apply(null, arguments); }; });
+  /* @customer @sms @owner @fact */
+  function custTextsOk(cid, d, on, done) {
+    pinAsk({ title: (on ? '📲 ' : '☎ ') + fmtPh(d) + (on ? ' takes texts?' : ' — go by the phone company again?'), sub: on ? 'The phone company calls it a landline, so texts are off for it. Say yes only if texts really reach it: a text that does not arrive still costs, and shows on Messages. A STOP from it still counts.' : 'If the next check says landline, texts are turned off for it again.', ok: on ? 'It takes texts' : 'Go by the check', ownerOnly: true, ownerMsg: 'Only the owner can say a landline takes texts', gate: 'owner gate — landline takes texts',
+      go: function (own, v2) { var c = v2.customers.filter(function (x) { return x.id === cid; })[0]; if (!c) return; var was = c.textsOk || [], list = was.filter(function (x) { return x !== d; }), set = { textsOk: list }; if (on) { if (list.length >= 20) { toast('This customer already has 20 such numbers', true); return; } list.push(d);
+          set.phones = (c.phones || []).map(function (p) { if (String(p.number || '').replace(/\D/g, '').slice(-10) !== d) return p; var y = Object.assign({}, p, { text: true }); delete y.type; return y; }); }
+        if (rec('customer.edited', cid, { custId: cid, set: set, log: { type: on ? 'Landline takes texts' : 'Landline goes by the check', detail: (admCustName(c) + ' · ' + fmtPh(d) + (on ? ' · texts off → texts on: the owner says it takes texts' : ' · the owner’s word is taken back')).slice(0, 300) } }, own.id)) { toast(on ? '📲 Texts go to ' + fmtPh(d) + ' now' : 'Done'); done(list); syncNow(); } } });
+  }
+  ['saveCustomer', 'ephAdd', 'ephDel', 'ephPrimary', 'ephFlag', 'ephSay', 'ephCheck', 'ephLook', 'bmpPhoneCheck', 'acctToggle', 'eRemAdd', 'eRemDel', 'renderEphones', 'renderEReminders', 'custBumperSave', 'custBumperSkip', 'addrType'].forEach(function (n) { window[n] = function () { if (cfKit) return cfKit[n].apply(null, arguments); }; });
   var inK = null, inKN = -1, inKOp = '';
   /* @intake @detail @order — the intake kit */
   function intakeKit(v) { var n = S.log.size(), who = op ? op.empId : ''; if (inK && inKN === n && inKOp === who) return inK; var vv = v || views(), me = op ? V2.employees.emp(vv.staff, op.empId) : null, minted = [];
@@ -1313,7 +1332,7 @@
     var fbs = ib.open('feedback').slice().reverse();
     if (fbs.length) h += '<div class="panel"><div style="font-weight:700;margin-bottom:4px">⭐ Reviews (' + fbs.length + ')</div>' + fbs.map(function (fb) { var c = cOf(fb.phone), recent = c && c.feedbackRewardedAt && (Date.now() - c.feedbackRewardedAt < 90 * 86400000);
       return '<div class="list-item"><div><b>' + esc(fb.name) + '</b> <span style="color:#e6a92e">' + '★'.repeat(fb.stars) + '</span><span class="muted">' + '☆'.repeat(5 - fb.stars) + ' ' + esc(fb.phone) + '</span>' + (fb.comment ? '<br>“' + esc(fb.comment) + '”' : '') + '<br><span class="muted" style="font-size:11px">' + when(fb.ts) + ' · ' + (c ? 'matched: ' + esc(custName(c)) + (recent ? ' — already rewarded recently' : '') : '<i>not in system yet</i>') + '</span></div>' +
-        '<div style="white-space:nowrap">' + (owner ? '<button class="btn green" data-act="ms-credit" data-id="' + esc(fb.id) + '">$' + V2.shop.REVIEW_CREDIT + ' credit</button> ' : '') + '<button class="back" data-act="ms-done" data-kind="feedback" data-id="' + esc(fb.id) + '">Close</button></div></div>'; }).join('') + '</div>';
+        '<div style="white-space:nowrap">' + (owner ? '<button class="btn green" data-act="ms-credit" data-id="' + esc(fb.id) + '">$' + V2.shopform.reviewCents(v.pricebook) / 100 + ' credit</button> ' : '') + '<button class="back" data-act="ms-done" data-kind="feedback" data-id="' + esc(fb.id) + '">Close</button></div></div>'; }).join('') + '</div>';
     var iss = mk.allOpenIssues();
     h += '<div class="panel"><div style="font-weight:700;margin-bottom:4px">⚠️ Flagged pieces</div>' + (iss.length ? iss.map(function (x) { var c = v.customers.filter(function (y) { return y.id === x.o.customerId; })[0];
       return '<div class="list-item"><div><b>' + esc(x.o.number) + '</b> · ' + esc(c ? custName(c) : '') + ' · piece ' + (x.i + 1) + ' ' + esc(x.l.desc || '') + '<br><span style="color:var(--bad)">⚠️ ' + esc(x.issue.note || '') + '</span></div><button class="back" data-act="ms-order" data-id="' + esc(x.o.id) + '">Open ▸</button></div>'; }).join('') : '<p class="muted">✓ No pieces flagged.</p>') + '</div>';
@@ -1333,15 +1352,16 @@
     var m = document.getElementById('main'); m.innerHTML = '<div class="card v1rep">' + mlKit(v, me).renderMsgLog() + '</div>';
   }
   ['mlSendNow', 'mlFilter', 'mlToggleFull'].forEach(function (fn) { window[fn] = function () { var v = views(), me = op ? V2.employees.emp(v.staff, op.empId) : null; if (fn === 'mlToggleFull') mlShown = null; return mlKit(v, me)[fn].apply(null, arguments); }; });
-  /* @sms @price @report — Reports' Run reminders */
+  /* @sms @price @report @hub — Reports' Run reminders */
   window.runReminders = function () { var v = views(), me = admEmp(v); if (!admCan(v, 'reports')) { toast('🔒 Run reminders needs the reports right', true); return; }
-    V2.uncollected.kitFor(v, { toast: function (m) { toast(m); }, go: function () { render(); }, done: function (res) {
-      res.facts.forEach(function (f) { rec(f.type, f.key, f.payload, me ? me.id : null); });
-      res.storage.forEach(function (s) { var v2 = views(), o = orderById(v2, s.orderId); if (!o) return; var rate = taxRate(v2, o.store); if (rate == null) { toast('No sales tax for store ' + o.store + ' in the price book — ' + o.number + '\'s storage charge was not added', true); return; }
-        var d = V2.pricing.draftFromOrder(o); s.adds.forEach(function (a) { d.orderUpcharges.push({ name: a.name, basis: 'percent', percent: a.percent, reason: 'Storage fee' }); });
-        rec('order.detailed', o.id, Object.assign({ orderId: o.id }, V2.pricing.repriceKeep(o, d, rate).payload), me ? me.id : null); });
-      res.texts.forEach(function (t) { textOut('reminder', t.custId, { sent: true, to: t.to, body: t.body }, t.orderIds); });
-      syncNow(); } }).runReminders(); };
+    var by = me ? me.id : '', asked = false; syncNow();
+    return hubPost('/v2/reminders/run', { actor: by, look: true }).then(function (x) {
+      if (!x || !x.ok) { toast((x && x.refused) || 'The hub said no. Nothing was sent.', true); return; } var n = x.texts, m = x.fees;
+      if (!x.marked) { toast('📦 No reminder is due' + (x.waiting ? ' (' + x.waiting + ' customer' + (x.waiting === 1 ? ' was' : 's were') + ' told of their clothes in the last 3 days)' : '')); return; }
+      if (!confirm('Send ' + n + ' reminder text' + (n === 1 ? '' : 's') + ' and add ' + m + ' storage fee' + (m === 1 ? '' : 's') + ' now?')) return; asked = true;
+      return hubPost('/v2/reminders/run', { actor: by }).then(function (r) { if (!r || !r.ok) { toast((r && r.refused) || 'The hub said no. Nothing was sent.', true); return; }
+        toast(r.problems.length ? '⚠ ' + r.problems.join(' · ') : '📲 ' + r.said, !!r.problems.length); render(); syncNow(); });
+    }).catch(function () { toast(asked ? '⚠ The hub\'s answer did not arrive. Activity says if they went (Uncollected reminders). Pressing it again never texts anyone twice.' : '⚠ The hub cannot be reached, so nothing was sent and no storage fee was added. The hub sends the reminders by itself each morning.', true); }); };
   var admHslQ = '', hslPend = null;
   /* @garment @admin — the HSL Manager kit */
   function hslKit(v, who) { var me = who || admEmp(v);
@@ -1527,14 +1547,14 @@
     rd.onerror = rd.onabort = function () { if (!settle()) return; toast('📄 ' + f.name + ' could not be read — pick it again', true); render(); };
     rd.readAsDataURL(f); }
   /* @store @print */
-  function holStores(v) { var st = (v.pricebook && v.pricebook.stores) || {}, ph = V2.ccofslip.kit({}).storePhone;
-    return Object.keys(st).filter(function (k) { return st[k] && !st[k].retired && st[k].parentStore == null; }).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return { id: String(k), name: String(st[k].name || ('Store ' + k)), phone: ph(Number(k)) }; }); }
+  function holStores(v) { var st = (v.pricebook && v.pricebook.stores) || {}, ph = V2.ccofslip.kit({ S: function () { return { stores: st }; } }).storePhone;
+    return Object.keys(st).filter(function (k) { return st[k] && !st[k].retired && (st[k].parentStore == null || !V2.stores.isRoute(k, st[k].name)  ); }).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return { id: String(k), name: String(st[k].name || ('Store ' + k)), phone: ph(Number(k)) }; }); }
   /* @store @print */
   function holFill(v, h) { var pd = V2.promisedate.kitFor({ pricebook: v.pricebook });
     h.run = pd.closedRun(Number(h.store)); if (!h.picked) { h.close = h.run ? h.run.first : ''; h.back = h.run ? h.run.back : ''; }
     if (!h.lineTyped) h.line = V2.board.holGreeting(V2.board.holCheck(h.close, h.back) ? [] : pd.holidaysIn(h.close, h.back, Number(h.store))); }
   /* @store @print */
-  function holStart(v) { var l = holStores(v), mine = String(store()), bk = (v.pricebook && v.pricebook.stores) || {}; if (bk[mine] && bk[mine].parentStore != null) mine = String(bk[mine].parentStore);
+  function holStart(v) { var l = holStores(v), mine = String(store()), bk = (v.pricebook && v.pricebook.stores) || {}; if (bk[mine] && bk[mine].parentStore != null && V2.stores.isRoute(mine, bk[mine].name)) mine = String(bk[mine].parentStore);
     var h = { store: l.some(function (s) { return s.id === mine; }) ? mine : (l[0] ? l[0].id : ''), close: '', back: '', line: '', run: null, picked: false, lineTyped: false }; holFill(v, h); return h; }
   /* @render */
   function holCtx(v) { var h = sh.hol || {}; return { close: h.close, back: h.back, store: h.store, stores: holStores(v), line: h.line, run: h.run, picked: h.picked }; }
@@ -1571,6 +1591,9 @@
       var title = String(sh.draft.title || '').trim().slice(0, 80) || String(f.name).replace(/\.[a-z0-9]{2,4}$/i, '').trim().slice(0, 80) || 'File';
       var sid = 'sf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), p = { id: sid, title: title, fileId: f.id, name: f.name, by: String(me.name || '').slice(0, 60), ws: String(S.id || '').slice(0, 60), store: String(store()).slice(0, 8) };
       if (rec('shelf.added', sid, p, me.id)) { sh.draft = { title: '', file: null, auto: false, sending: '' }; bd.fold.shelf = true; toast('📄 On the shelf: ' + title + ' — every counter can open and print it'); syncNow(); } render(); return; }
+    if (act === 'sh-rename') { var ir = (shelfNow().live || []).filter(function (x) { return x.id === id; })[0]; if (!ir) { toast('That file is already off the shelf'); render(); return; }
+      askBox({ title: '✏️ Rename this sign', label: 'Its name on the shelf (up to 80 letters)', value: ir.title, required: true, ok: 'Save the new name' }, function (t) { var nt = String(t || '').trim(); if (!nt || nt === ir.title) return; if (nt.length > 80) { toast('A name is up to 80 letters. Nothing was changed.', true); return; }
+        if (rec('shelf.retitled', id, { id: id, title: nt, was: String(ir.title).slice(0, 80), by: String(me.name || '').slice(0, 60) }, me.id)) { toast('✏️ Now called ' + nt); syncNow(); } render(); }); return; }
     if (act === 'sh-remove') { var it = (shelfNow().live || []).filter(function (x) { return x.id === id; })[0]; if (!it) { sh.arm = null; toast('That file is already off the shelf'); render(); return; }
       if (!b.dataset.sure || sh.arm !== id) { sh.arm = id; render(); return; }
       sh.arm = null; if (rec('shelf.removed', id, { id: id, title: String(it.title).slice(0, 80), by: String(me.name || '').slice(0, 60) }, me.id)) { toast('Taken off the shelf: ' + it.title + ' — the file leaves the hub'); syncNow(); } render(); return; }
@@ -1632,15 +1655,15 @@
     }
     if (act === 'ms-credit') {
       if (!(me && me.role === 'owner')) { toast('🔒 The owner gives the review credit', true); return; }
-      var ib2 = logFold('inbox'), fb = ib2.byId.feedback.get(id); if (!fb) return;
+      var ib2 = logFold('inbox'), fb = ib2.byId.feedback.get(id), rvC = V2.shopform.reviewCents(v.pricebook); if (!fb) return;
       var c2 = V2.messagesKit.custByPhone10(v.customers, fb.phone);
       if (!c2 && !b.dataset.s) {
         var sts2 = Object.keys(v.pricebook.stores || {}).filter(function (k) { return !v.pricebook.stores[k].retired && !V2.stores.isRoute(k, v.pricebook.stores[k].name); });
-        cardBox('<div style="font-size:36px">🏪</div><h2>' + esc(fb.name || 'This reviewer') + ' isn\'t in the system yet</h2><p>Add them, and give the $' + V2.shop.REVIEW_CREDIT + ' credit? <b>Which store is theirs?</b></p><div class="row" style="justify-content:center">' +
+        cardBox('<div style="font-size:36px">🏪</div><h2>' + esc(fb.name || 'This reviewer') + ' isn\'t in the system yet</h2><p>Add them, and give the $' + rvC / 100 + ' credit? <b>Which store is theirs?</b></p><div class="row" style="justify-content:center">' +
           sts2.map(function (k) { return '<button class="go" data-act="ms-credit" data-id="' + esc(id) + '" data-s="' + esc(k) + '">' + esc(storeName(k)) + '</button>'; }).join('') + '<button class="plain" data-act="card-close">Cancel</button></div>'); return; }
       if (!c2) { cardBox(''); var nm2 = String(fb.name || '').trim().split(/\s+/), f2 = nm2.shift() || (fb.name || 'Customer'), cid2 = uid('c'); if (!rec('customer.created', cid2, { custId: cid2, first: f2.slice(0, 60), last: nm2.join(' ').slice(0, 60), phones: [{ number: fb.phone, primary: true, text: true }], store: String(b.dataset.s) })) return; c2 = { id: cid2, first: f2 }; }
-      if (c2.feedbackRewardedAt && (Date.now() - c2.feedbackRewardedAt < 90 * 86400000) && !confirm((c2.first || '') + ' was already rewarded in the last 90 days. Give another $' + V2.shop.REVIEW_CREDIT + ' anyway?')) return;
-      if (rec('credit.issued', c2.id, { custId: c2.id, cents: V2.shop.REVIEW_CREDIT * 100, reason: 'Feedback $' + V2.shop.REVIEW_CREDIT + ' credit (' + fb.stars + '★)' }) && rec('customer.edited', c2.id, { custId: c2.id, set: { feedbackRewardedAt: Date.now() } }) && rec('inbox.resolved', id, { id: id, kind: 'feedback', by: who, credited: true })) toast('✓ $10 credit added for ' + (c2.first || ''));
+      if (c2.feedbackRewardedAt && (Date.now() - c2.feedbackRewardedAt < 90 * 86400000) && !confirm((c2.first || '') + ' was already rewarded in the last 90 days. Give another $' + rvC / 100 + ' anyway?')) return;
+      if (rec('credit.issued', c2.id, { custId: c2.id, cents: rvC, reason: 'Feedback $' + rvC / 100 + ' credit (' + fb.stars + '★)' }) && rec('customer.edited', c2.id, { custId: c2.id, set: { feedbackRewardedAt: Date.now() } }) && rec('inbox.resolved', id, { id: id, kind: 'feedback', by: who, credited: true })) toast('✓ $' + rvC / 100 + ' credit added for ' + (c2.first || ''));
       renderMessages(); syncNow();
     }
   }
@@ -2936,8 +2959,8 @@
   }
   /* @order @log @render — the order screen's 📜 History */
   function ovHistoryHtml(o, v) {
-    var fx = ovFacts(o), byId = {}; v.orders.forEach(function (x) { byId[x.id] = x; });
-    var rows = fx.map(function (e) { var who = e.actor ? V2.employees.emp(v.staff, e.actor) : null, own = byId[ovOrderOf(e)] || o, d = ovDetail(e);
+    var fx = ovFacts(o), byId = {}, late = V2.activity.lateOf(foldOnce('orders').notes); v.orders.forEach(function (x) { byId[x.id] = x; });
+    var rows = fx.map(function (e) { var who = e.actor ? V2.employees.emp(v.staff, e.actor) : null, own = byId[ovOrderOf(e)] || o, d = ovDetail(e) + V2.activity.tooLateWords(late[e.id]);
       return { ts: ovAt(e), type: OV_WHAT[e.type] || e.type, emp: who ? who.name : '', ws: e.station === 'v1-import' || /^v1/.test(e.station || '') ? 'v1' : (e.station || ''), detail: own.number + (d ? ' · ' + d : '') }; });
     return '<div class="v1rep">' + ovKit(v).orderHistoryOf(o.id, rows, ovDetailers(o, fx, v)) + '</div>';
   }
@@ -2960,7 +2983,7 @@
     if (p.cents != null) bits.push(money(p.cents)); if (p.method) bits.push(p.method + (p.cp && p.cp.last4 ? ' ····' + p.cp.last4 : '') + (p.checkNo ? ' #' + p.checkNo : ''));
     if (p.prepay) bits.push('prepay'); if (p.where) bits.push('at ' + p.where); if (p.promise) bits.push(V2.usdates.usDay(p.promise)); if (p.reason) bits.push('“' + p.reason + '”'); if (p.note) bits.push('“' + p.note + '”');
     if (p.lines) bits.push(p.lines.length + ' piece' + (p.lines.length !== 1 ? 's' : '')); if (p.pieces != null && e.type === 'order.received') bits.push(p.kind === 'washfold' ? '🧺 Wash & Fold' : p.pieces + ' pc');
-    if (p.set) bits.push(Object.keys(p.set).join(', ')); if (p.src) bits.push('copied from v1');
+    if (p.set) bits.push(V2.activity.ticketWords(p) || Object.keys(p.set).join(', '));   if (p.src) bits.push('copied from v1');
     return bits.join(' · ');
   }
   var ovFlag = null;
@@ -3024,7 +3047,8 @@
   function splitDefaultPromise(v, o) { var d = new Date(); d.setDate(d.getDate() + 1); var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); try { return V2.quick.kitFor(v.pricebook, v.customers, { store: Number(o.store) || 1 }).promiseOpenISO(iso, Number(o.store) || 1); } catch (e) { return iso; } }
   /* @order — the promise-date kit */
   function promKit(v) { return V2.promisedate.kitFor(v || views(), { toast: function (m) { toast(m); }, closeModal: function () { window.closeModal(); }, go: function () { render(); },
-    record: function (oid, promise, was) { var p = { orderId: oid, promise: promise }; if (was) p.was = was; var ok = rec('order.promised', oid, p); if (ok) syncNow(); return ok; } }); }
+    record: function (oid, promise, was) { var p = { orderId: oid, promise: promise }; if (was) p.was = was; var ok = rec('order.promised', oid, Object.assign(p, (arguments[3] || {}).set), (arguments[3] || {}).by); if (ok) syncNow(); return ok; },
+    moved: function (oid, typed, to, why) { tfix.keep = typed === to ? null : { id: oid, typed: typed, to: to, why: why, van: promKit().isRoute(oid) }; } }); }
   /* @order @detail */
   window.setDetailPromise = function (oid, d, stay) { if (det && det.fresh && det.fresh.id === oid) { draftPromKit(det.fresh).setPromise(oid, d, stay); return; } promKit().setPromise(oid, d, stay); };
   /* @order @route @render — the promise box's words and a route order's four Wednesday chips */
@@ -3050,6 +3074,58 @@
       '<input id="ovcq" value="' + esc(ovCust.q || '') + '" placeholder="🔎 name or phone…" autocomplete="off" style="width:100%;margin-top:6px">' +
       '<div class="list" style="margin-top:6px">' + (q.length < 2 ? '<p class="muted">Type 2 or more letters of their name, or their phone.</p>' : list.length ? list.map(function (c) { return '<div class="item"><span><b>' + esc(admCustName(c)) + '</b> <span class="muted">' + esc(fmtPh(((c.phones || [])[0] || {}).number || '')) + '</span></span><button type="button" class="plain" data-act="ov-cust-to" data-id="' + esc(o.id) + '" data-cid="' + esc(c.id) + '">move here ▸</button></div>'; }).join('') : '<p class="muted">No match.</p>') + '</div></div>';
   }
+  var tfix = { id: '', f: {}, offer: null };
+  /* @order @render */
+  function tfixHtml(o, v) { return V2.ticketfix.keepHtml(o, tfix.keep) + V2.ticketfix.offerHtml(o, tfix, v.pricebook, v.customers) + V2.ticketfix.formHtml(o, v.customers.filter(function (c) { return c.id === o.custId; })[0], { open: tfix.id === o.id, f: tfix.f }); }
+  /* @order @input */
+  function tfixTyped(ev) { if (tfix.rem && ev && ev.target && ev.target.closest && ev.target.closest('form[data-form="tfixrem"]')) { tfix.rem.t = ev.target.value; return; } var t = ev && ev.target, f = t && t.closest ? t.closest('form[data-form="ticketfix"]') : null, n = f ? V2.boxes.nameOf(t) : '';   if (!n || f.dataset.id !== tfix.id) return; tfix.f[n] = t.type === 'checkbox' ? !!t.checked : t.value; }
+  document.addEventListener('input', tfixTyped, true); document.addEventListener('change', tfixTyped, true);
+  /* @order @permission @fact */
+  function tfixSave(id) {
+    var want = Object.assign({}, tfix.f), p0 = V2.ticketfix.plan(views(), id, want);
+    if (p0.refused) { toast(p0.refused, true); return; } if (!p0.facts.length) { toast('Nothing was changed on ' + p0.number); return; }
+    pinAsk({ title: '✏️ Change ' + p0.number + '?', sub: p0.said + '. No price changes.', ok: 'Save it', gate: 'fix ticket ' + p0.number, go: function (emp, v2) {
+      var p = V2.ticketfix.plan(v2 || views(), id, want); if (p.refused) { toast(p.refused, true); return; }
+      if (!p.facts.every(function (f) { return rec(f.type, f.key, f.payload, emp.id); })) { render(); return; }
+      tfix = { id: '', f: {}, offer: p.offer ? Object.assign({ id: id, by: emp.id }, p.offer) : null };
+      if (det && det.orderId === id) { var od = orderById(views(), id), bw = det.base; det.base = ''; if (od) detFollow(views(), od); if (det.base === '') det.base = bw; }
+      toast('✏️ ' + p.number + ' · ' + p.said + (p.hints.length ? ' — ' + p.hints.join('. ') : '')); render(); syncNow(); } });
+  }
+  /* @order @assemble @detail @render */
+  function tfixRem(o, r, css) {
+    var ed = tfix.rem, ids = ' data-id="' + esc(o.id) + '" data-rem="' + esc(r.id) + '"';
+    if (ed && ed.id === r.id && ed.o === o.id) return '<form data-form="tfixrem"' + ids + ' class="item" style="gap:8px;flex-wrap:wrap' + css + '"><label style="flex:1;min-width:200px">The reminder’s words<input name="text" maxlength="500" autocomplete="off" value="' + esc(ed.t) + '"></label><button class="go">Save the words</button><button type="button" class="plain" data-act="tf-rem-x">Cancel</button></form>';
+    return '<div class="item" style="justify-content:flex-start;gap:10px' + css + '"><label style="display:flex;gap:10px;flex:1;align-items:center"><input type="checkbox" data-remdone="' + esc(r.id) + '" data-order="' + esc(o.id) + '"' + (r.done ? ' checked' : '') + '> <span' + (r.done ? ' class="muted" style="text-decoration:line-through"' : '') + '>' + esc(r.text) + '</span></label>' +
+      '<button type="button" class="plain" data-act="tf-rem"' + ids + ' title="Change this reminder’s words">✎</button><button type="button" class="plain" data-act="tf-rem-del"' + ids + ' title="Take this reminder off the ticket">' + (tfix.armRem === o.id + '|' + r.id ? 'Tap again to take it off' : '✕') + '</button></div>';
+  }
+  /* @order @assemble @fact */
+  function tfixRemSave(id, rid, text) {
+    var v = views(), o = orderById(v, id), r = o ? (o.reminders || []).filter(function (x) { return x.id === rid; })[0] : null, t = text == null ? null : String(text).trim(); tfix.rem = null; if (!r) { toast('That reminder is no longer on the ticket', true); render(); return; }
+    if (t === '') { toast('Type the words, or tap ✕ to take the reminder off', true); tfix.rem = { id: rid, o: id, t: '' }; render(); return; } if (t === r.text) { render(); return; }
+    var on = v.orders.filter(function (x) { return x.id === id || (!x.voided && x.status !== 'pickedup' && (x.reminders || []).some(function (y) { return y.id === rid; })); }), ok = on.every(function (x) { var y = x.reminders.filter(function (z) { return z.id === rid; })[0], p = { orderId: x.id, reminderId: rid, done: t == null ? true : !!y.done, was: y.text }; if (t == null) p.removed = true; else p.text = t; return rec('order.reminderDone', x.id, p); });
+    if (ok) { toast((t == null ? '🔔 Reminder taken off ' : '🔔 Reminder changed on ') + o.number + (on.length > 1 ? ' and ' + (on.length - 1) + ' more that carr' + (on.length > 2 ? 'y' : 'ies') + ' it' : '')); syncNow(); } render();
+  }
+  /* @order @nav */
+  function tfixAct(act, b) {
+    if (act === 'tf-rem-new') { if (det && det.newRem) { det.newRem.splice(Number(b.dataset.i), 1); detKeep(); } render(); return; }
+    if (act === 'tf-rem' || act === 'tf-rem-x') { var ro = act === 'tf-rem' ? orderById(views(), b.dataset.id) : null, rr = ro ? (ro.reminders || []).filter(function (x) { return x.id === b.dataset.rem; })[0] : null; tfix.rem = rr ? { id: rr.id, o: ro.id, t: rr.text } : null; tfix.armRem = null; render(); return; }
+    if (act === 'tf-rem-del') { var rk = b.dataset.id + '|' + b.dataset.rem; if (tfix.armRem !== rk) { tfix.armRem = rk; render(); return; } tfix.armRem = null; tfixRemSave(b.dataset.id, b.dataset.rem, null); return; }
+    if (act === 'tf-keep' || act === 'tf-keep-x') { tfixKeep(act === 'tf-keep' ? b.dataset.id : ''); return; }
+    if (act === 'tf-open') tfix = { id: b.dataset.id, f: {}, offer: null }; else if (act === 'tf-x') tfix = { id: '', f: {}, offer: null }; else if (act === 'tf-date-x') tfix.offer = null;
+    else if (act === 'tf-date' && tfix.offer && tfix.offer.id === b.dataset.id) { var f = tfix.offer, n = 0; tfix.offer = null;
+      f.ids.forEach(function (id) { var o = orderById(views(), id); if (!o || o.voided || o.status === 'pickedup' || (o.promise || '') !== f.was) return; if (promKit().put(id, f.date, f.was, { by: f.by })) n++; });
+      if (n) toast('📅 Promised ' + promDay(f.date)); }
+    render();
+  }
+  /* @order @permission @fact */
+  function tfixKeep(id) {
+    var k = tfix.keep, o = k && id ? orderById(views(), id) : null; if (!k || !id || !o) { tfix.keep = null; render(); return; }
+    pinAsk({ title: '📅 Promise ' + o.number + ' for ' + promDay(k.typed) + '?', sub: (k.van ? 'The van goes out on Wednesdays, so tell the driver or the customer how it gets home.' : 'The shop’s calendar moves this date' + (k.why ? ': ' + k.why : '') + '.') + ' It is kept exactly as you typed it.', ok: '📅 Keep this date', need: V2.detailedit.KEEP_DATE_NEEDS, gate: 'keep date ' + o.number, go: function (emp, v2) {
+      var o2 = orderById(v2 || views(), id); if (!o2 || o2.voided || o2.status === 'pickedup' || (o2.promise || '') !== k.to) { toast('⚠ ' + o.number + ' changed since. Look at its date again.', true); tfix.keep = null; render(); return; }
+      if (promKit().put(id, k.typed, k.to, { set: { kept: true }, by: emp.id })) { toast('📅 ' + o.number + ' is promised ' + promDay(k.typed)); tfix.keep = null; } render(); } });
+  }
+  /* @order @render */
+  function promDay(iso) { return V2.promisedate.kit({ S: function () { return { stores: [] }; } }).fmtDayDate(iso); }
   /* @order @screen @render — the order's doors */
   function ovDoorsHtml(o, v) {
     var st = o.voided ? 'voided' : o.status, h = '';
@@ -3058,6 +3134,7 @@
       h += '<form data-form="movestore" data-id="' + esc(o.id) + '" class="row" style="margin-top:8px"><label>🏪 Store<select name="store">' + sts.map(function (x) { return '<option value="' + esc(x.storeId) + '"' + (String(x.storeId) === String(o.store) ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></label>' + ovStoreHtml(o, v, true) +
         (o.where !== OUT_TO_ALTER ? '<button type="button" class="plain" data-act="ov-alter" data-id="' + esc(o.id) + '">🧵 Out to alterations</button>' : '<span class="pill">🧵 out to alterations</span> <button type="button" class="plain" data-act="ov-altback" data-id="' + esc(o.id) + '">🏠 Back from alterations</button>') + '</form>';
     }
+    h += tfixHtml(o, v);
     if (!o.voided) h += ovCustHtml(o, v);
     h += ovReadyBtnHtml(o, st);
     if (!o.voided && (st === 'assembled' || st === 'ready')) h += '<form data-form="unasm" data-id="' + esc(o.id) + '" class="row" style="margin-top:8px"><label>Why? <span class="muted">(on the history)</span><input name="why" placeholder="e.g. wet-press shirts need re-pressing"></label><button class="plain" style="color:var(--warn)">↩📦 Un-assemble — send back to production</button></form>';
@@ -3607,7 +3684,7 @@
   /* @detail @render @owner */
   function redoAllLine(o) { var ra = o.redoAll; return '<span class="good">🔁 Redo — the whole order is no charge · approved by ' + esc(ra.by || 'the owner') + (ra.askedBy ? ' (asked by ' + esc(ra.askedBy) + ')' : '') + (ra.reason ? ' · ' + esc(ra.reason) : '') + '</span> <button class="plain" data-act="det-redoall-off" data-id="' + esc(o.id) + '">↩ Charge it again</button>'; }
   /* @detail @price */
-  function syncRedoAll(draft, o) { if (o && o.redoAll) V2.detailedit.redoAllApply(draft, o.redoAll); }
+  function syncRedoAll(draft, o) { if (!o || !o.redoAll) return; V2.detailedit.redoAllApply(draft, o.redoAll); if (det && det.draft === draft) det.base = V2.detailedit.baseRepriced(det.base, o);   }
   /* @detail @price — puts the order's recorded discounts on the draft, so a detail kept on the tablet never saves over an approved discount */
   function syncDiscounts(draft, o) { draft.orderUpcharges = draft.orderUpcharges.filter(function (u) { return !isDisc(u); }).concat(discountsNow(o)); }
   /* @detail @price @owner — the Discount card */
@@ -3636,7 +3713,7 @@
       ovStagesHtml(o) + ovDoorsHtml(o, v) + orderBlock(o, v, true) + ovHistoryHtml(o, v) + '</div>';
   }
   /* @detail @order — the order's doors that move its pieces or its stage */
-  function detDoorMoves(act, form) { return form ? ['splitoff', 'movestore', 'unasm', 'btp', 'ready', 'void'].indexOf(form) >= 0 : ['ov-alter', 'ov-altback', 'ov-markready', 'ov-inhands', 'ov-unrack', 'ov-cust-to'].indexOf(act) >= 0; }
+  function detDoorMoves(act, form) { return form ? ['ticketfix', 'splitoff', 'movestore', 'unasm', 'btp', 'ready', 'void'].indexOf(form) >= 0 : ['ov-alter', 'ov-altback', 'ov-markready', 'ov-inhands', 'ov-unrack', 'ov-cust-to'].indexOf(act) >= 0; }
   /* @detail @order */
   function detDoorWait() { var un = function (d) { return JSON.stringify([(d[0] || []).filter(function (l) { return !(l && l.wfLbs === 0 && !l.wfLoad); }), d[1]]); };
     if (tab !== 'detail' || !det || det.fresh || un([det.draft.lines, det.draft.orderUpcharges]) === un(JSON.parse(det.open || '[[],[]]'))) return false;
@@ -3698,7 +3775,7 @@
       var tag = (l.hsl ? '<span class="chip">🏷️ ' + esc(l.hsl) + '</span>' : '<span class="chip">📦 no-tag</span>') + (l.redo === true ? ' <span class="chip on det-redo-chip" title="' + esc(l.redoWhy || 'Redo') + '">🔁 REDO — no charge</span>' : '');
       var about = [esc(l.brand || ''), esc(l.color || ''), esc(l.pattern || '')].filter(Boolean).join(' · ') + (l.redo === true && l.redoWhy ? (l.brand || l.color || l.pattern ? ' · ' : '') + '🔁 ' + esc(l.redoWhy) : '');
       var svc = l.service || ((l.priceId && V2.pricebook.item(book, l.priceId)) || {}).service || '';
-      return '<div class="list-item det-pc" data-act="' + (l.priceId ? 'det-card' : 'det-edit') + '" data-i="' + i + '" title="Tap to see this garment\'s card"><div style="flex:1"><b>Piece ' + (i + 1) + '</b> ' + tag + (spotChip(o, l) || (l.toSpot ? ' <span class="pill inprocess">🧴 to spotting when saved</span>' : '')) + (det.fresh || (l.toSpot && !spotChip(o, l)) ? '' : spotBtn(o, l, i)) + ' <b>' + esc(pieceTitle(l, book)) + '</b>' + (svc ? ' <span class="muted">' + esc(svc) + '</span>' : '')     + ' · <b class="num">' + money(setP && l.lineId && setC[l.lineId] != null ? setC[l.lineId] : pr.lineCents[i]) + '</b>' + (about ? '<br><span class="muted">' + about + '</span>' : '') + (ups ? '<br>' + ups : '') + fl[0] + '</div>' +
+      return '<div class="list-item det-pc" data-act="' + (l.priceId ? 'det-card' : 'det-edit') + '" data-i="' + i + '" title="Tap to see this garment\'s card"><div style="flex:1"><b>Piece ' + (i + 1) + '</b> ' + tag + (spotChip(o, l) || (l.toSpot ? ' <span class="pill inprocess">🧴 to spotting when saved</span>' : '')) + (det.fresh || (l.toSpot && !spotChip(o, l)) ? '' : spotBtn(o, l, i)) + ' <b>' + esc(pieceTitle(l, book)) + '</b>' + (svc ? ' <span class="muted">' + esc(svc) + '</span>' : '')     + ' · <b class="num">' + money(setP && l.lineId && setC[l.lineId] != null ? setC[l.lineId] : pr.lineCents[i]) + '</b>' + (about ? '<br><span class="muted">' + about + '</span>' : '') + (l.note ? '<br>📝 ' + esc(l.note) : '')   + (ups ? '<br>' + ups : '') + fl[0] + '</div>' +
         '<div style="white-space:nowrap"><button class="go" data-act="det-edit" data-i="' + i + '">Edit ▶</button>' + (setP ? '' : ' <button class="danger" data-act="det-remove" data-i="' + i + '">Remove</button>') + '</div></div>' + fl[1];
     }).reverse().join('');
     var offered = V2.pricing.offeredForOrder(book);
@@ -3706,10 +3783,10 @@
     var applied = det.draft.orderUpcharges.map(function (u, i) { return '<tr><td>' + esc(u.name) + (u.basis === 'percent' ? ' <span class="muted">' + u.percent + '% of the pieces</span>' : '') + (u.reason && u.reason !== u.name ? ' <span class="muted">· ' + esc(u.reason) + '</span>' : '') + '</td><td class="num">' + money(pr.adjCents[i]) + '</td><td>' + (setP && !isDisc(u) ? '<span class="muted">🔒 set</span>' : '<button class="plain" data-act="det-oc-del" data-i="' + i + '">Remove</button>') + '</td></tr>'; }).join('');
     var pendUp = det.pending && det.pending.kind === 'order' ? book.upcharges.filter(function (u) { return u.upId === det.pending.upId; })[0] : null;
     var piecesSub = pr.lineCents.reduce(function (a, b) { return a + b; }, 0), chargeSub = pr.adjCents.reduce(function (a, b) { return a + b; }, 0);
-    var rems = (o.reminders || []).map(function (r) { return '<label class="item" style="justify-content:flex-start;gap:10px"><input type="checkbox" data-remdone="' + esc(r.id) + '" data-order="' + esc(o.id) + '"' + (r.done ? ' checked' : '') + '> <span' + (r.done ? ' class="muted" style="text-decoration:line-through"' : '') + '>' + esc(r.text) + '</span></label>'; }).join('') +
-      (det.newRem || []).map(function (t) { return '<div class="item"><span>' + esc(t) + ' <span class="muted">(saved with the detail)</span></span></div>'; }).join('');
+    var rems = (o.reminders || []).map(function (r) { return tfixRem(o, r, ''); }).join('') +
+      (det.newRem || []).map(function (t, ti) { return '<div class="item"><span>' + esc(t) + ' <span class="muted">(saved with the detail)</span></span><button type="button" class="plain" data-act="tf-rem-new" data-i="' + ti + '" title="Take this reminder off before it is saved">✕</button></div>'; }).join('');
     main(detStaffNotes(v, o) + detTally(o) + '<div class="row between det-bar"><button class="plain" data-act="det-close">← Back (your work is kept)</button><h2 style="margin:0">👕 Detail · <span class="num">' + esc(o.number || 'new order') + '</span></h2><span class="det-bar-pad"></span></div>' +
-      (setP ? '<div class="card note det-set"><b>🔒 ' + esc(o.number) + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + ' — its total ' + money(o.total || 0) + ' is set.</b> ' + (o.status === 'ready' ? 'A change to a piece goes on that garment’s card for its next visit; if it moves the price, 💾 Save asks whether this ticket is re-priced too.' : 'A change to a piece here goes on that garment’s card for its next visit; this ticket’s price does not change.') + '</div>' : '') +    
+      (setP ? '<div class="card note det-set"><b>🔒 ' + esc(o.number) + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + ' — its total ' + money(o.total || 0) + ' is set.</b> ' + (o.status === 'ready' ? 'A change to a piece goes on that garment’s card for its next visit; if it moves the price, 💾 Save asks whether this ticket is re-priced too. A fixed description, brand, color or pattern goes on this ticket and its printed invoice as well.' : 'A change to a piece here goes on that garment’s card for its next visit; this ticket’s price does not change.') + '</div>' : '') +    
       '<div class="card det-v1"><div class="row between"><h2 style="margin:0">' + custNameLink(c) + '</h2><span class="muted">' + (o.kind === 'washfold' ? '🧺 Wash &amp; Fold' : o.pieces + ' taken in') + (o.promise ? ' · promised ' + esc(V2.usdates.usDay(o.promise)) : '') + ' · ' + esc(storeName(o.store)) + ' tax ' + pct(rate) + '</span></div>' + custPrefsLine(c) +    
       intakeDraftNote() + detIntakeNote(o) + '<div class="v1rep">' + (det.fresh ? draftPromKit(det.fresh).box(o) : promKit(v).box(o)) + '</div>' + altBox(o) +
       (setP && wfAt < 0 ? '<p class="muted det-setnote">🔒 No piece goes on or comes off a ' + (o.status === 'pickedup' ? 'picked-up' : 'Ready') + ' ticket here. A new garment: <b>🆕 New separate order</b>. To change this ticket itself, un-rack it first (its order screen → Un-rack).</p>' : '') +
@@ -3760,6 +3837,8 @@
   /* @detail @price @render — on a price-set ticket's piece form, the price it carries on the ticket and, when the form prices it otherwise, what Save does with that */
   function detLockLine(o, l, priceNow) { if (det.fresh || !V2.detailedit.priceSet(o)) return ''; var t = (o.lines || []).filter(function (x) { return x.lineId && x.lineId === l.lineId; })[0]; if (!t) return '';
     return '<p class="muted det-lock" style="margin:4px 0 0">🔒 ' + money(t.cents) + ' on ' + esc(o.number) + (priceNow === t.cents ? '' : o.status === 'ready' ? ' — the price above goes on it only if 💾 Save is told “this ticket too”' : ' — the price above is for its next visit') + '</p>'; }
+  /* @detail @input @render */
+  function detPieceNote(o, l) { return !det.fresh && o.status === 'pickedup' ? (l.note ? '<p style="margin:8px 0 0">📝 ' + esc(l.note) + '</p>' : '') : '<label style="display:block;margin-top:10px">Note on this piece <span class="muted">(staff see it at Detail and Assemble; it does not print)</span><input data-dp="note" autocomplete="off" maxlength="300" placeholder="e.g. button is loose, customer knows" value="' + esc(l.note || '') + '"></label>'; }
   /* @detail @screen — one piece on Detail */
   function renderPiece(v, o) {
     var book = v.pricebook, l = det.draft.lines[det.piece]; if (!l) { det.mode = 'order'; renderDetailOrder(v, o); return; }
@@ -3775,7 +3854,7 @@
     var cP = v.customers.filter(function (x) { return x.id === o.custId; })[0];
     if (dwKit().confirming(det.piece) && det.fullForm !== det.piece) { renderAccept(v, o, l, it, cP, priceNow); return; }
     main(detStaffNotes(v, o) + detTally(o) + prefBanner(cP) + detNoteCard(o) + '<div class="card"><div class="row between"><h2 style="margin:0">Piece ' + (det.piece + 1) + ' of ' + Math.max(o.pieces, det.draft.lines.length) + ': ' + esc(pieceTitle(l, book)) + '</h2><span class="big num" id="dp-price" style="font-size:22px">' + money(priceNow) + '</span></div>' + detLockLine(o, l, priceNow) + detRedoBox(o, l) +
-      '<p class="muted" style="margin:6px 0 0">' + esc(l.service || (it && it.service) || '') + (it && it.pieces > 1 ? ' · ' + it.pieces + ' hanging pieces' : '') + (it && it.warn ? ' · <span class="warn">⚠ ' + esc(it.warn) + '</span>' : '') + ' · <button class="plain" data-act="det-change">Change the item</button></p>' + V2.detailedit.askPriceBox(l, it, !det.fresh && V2.detailedit.priceSet(o)) +
+      '<p class="muted" style="margin:6px 0 0">' + esc(l.service || (it && it.service) || '') + (it && it.pieces > 1 ? ' · ' + it.pieces + ' hanging pieces' : '') + (it && it.warn ? ' · <span class="warn">⚠ ' + esc(it.warn) + '</span>' : '') + ' · <button class="plain" data-act="det-change">Change the item</button></p>' + V2.detailedit.askPriceBox(l, it, !det.fresh && V2.detailedit.priceSet(o)) + V2.detailedit.typedBox(l, it, o, !!det.fresh, det.typed && det.typed.lid === (l.lineId || '') ? det.typed : null) +
       '<div class="row" style="margin-top:12px">' +
       (wf ? '<label>Weight (lb) — ' + money(book.washFoldCents != null ? book.washFoldCents : it.cents) + '/lb<input data-dp="lbs" inputmode="decimal" autocomplete="off" value="' + esc(l.wfLbs || '') + '" style="width:110px"></label>' : '') +
       (!det.fresh && V2.detailedit.priceSet(o) && l.lineId ? '<label>Heat-seal tag <span class="muted">🔒 changed with 🏷️ New tag</span><input id="dlhsl" readonly value="' + esc(l.hsl || '') + '" style="width:130px"></label>' :
@@ -3788,6 +3867,7 @@
       '<p class="muted" style="margin:6px 0 0;font-size:13px">A tag is 8 digits and starts with 1 or 2.</p>' +
       detKnownNote(v, l) +
       (wf ? '' : '<label style="display:block;margin-top:10px">Description ' + V2.detailedit.descHint(it) + '<input id="dld" data-dp="desc" autocomplete="off" maxlength="120" placeholder="blue striped button-up shirt" oninput="descSuggest(this)" value="' + esc(V2.prefs.descWords(l, it, v.pricebook)) + '"></label><div id="dldsugg" class="chips" style="margin:3px 0"></div>') +
+      detPieceNote(o, l) +
       '<h2 style="margin-top:16px">Upcharges on this piece</h2><div class="chips">' + (chips || '<span class="muted">None offered for this item.</span>') + '</div>' + (pendUp ? pendingForm(pendUp) : '') +
       (extra.length ? '<p class="muted" style="margin-top:8px">Also on this piece: ' + extra.map(function (u) { return esc(u.name) + ' ' + money(u.cents); }).join(' · ') + '</p>' : '') +
       ((l.upcharges || []).some(function (u) { return u.byPref; }) ? '<p class="muted" style="margin-top:6px">From the standing preferences of ' + esc(custName(cP) || 'the customer') + ': ' + l.upcharges.filter(function (u) { return u.byPref; }).map(function (u) { return esc(u.name); }).join(', ') + ' — tap one to take it off this piece.</p>' : '') +
@@ -3805,7 +3885,7 @@
     main(detStaffNotes(v, o) + detTally(o) + prefBanner(cP) + detNoteCard(o) + '<div class="card ret-card"><div class="row between"><h2 style="margin:0">' + (card ? '👕 Garment card' : '↩ Accept returning item') + ' <span class="muted" style="font-size:15px">· Piece ' + (det.piece + 1) + ' of ' + Math.max(o.pieces, det.draft.lines.length) + '</span></h2><span class="big num" style="font-size:22px">' + money(was ? was.cents : priceNow) + '</span></div>' +
       '<p class="muted" style="margin:6px 0 10px">' + (setP ? '🔒 <b>' + esc(o.number) + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + '</b> — this piece stays ' + money(was ? was.cents : priceNow) + ' on it. ' + (o.status === 'ready' ? 'Tap any line to change it — if the price moves, 💾 Save asks: this ticket too, or its next visit. <b>F12</b> keeps it and goes back to the order.' : 'Tap any line to change the garment card for its next visit — <b>F12</b> keeps it and goes back to the order.') : card ? 'Tap any line to change it — <b>F12</b> keeps it and goes back to the order.' : 'Check it against the garment. Tap any line to change it — <b>F12</b> accepts it and opens the next piece.') + '</p>' + detRedoBox(o, l)   + detGarmentThumb(l) +
       '<div class="list">' + (setP && l.lineId ? '<div class="list-item ret-row"><span class="muted ret-k">🏷️ Tag</span><b class="ret-v">' + esc(l.hsl || '') + '</b>' + (V2.pricing.validHsl(String(l.hsl || '').trim()) ? '<button class="plain" data-act="det-hslnew" title="The number was typed wrong, or a new seal was ironed on: moves this garment\'s whole history (and this ticket) to the new number">🏷️ New tag</button>' : '') + '</div>' : row('hsl', '🏷️ Tag', esc(l.hsl || ''))) + row('item', 'Item',     esc(it ? (it.askPrice && V2.prefs.typedName(l, it)) || it.name : pieceName(l, book)) + (svc ? ' <span class="muted">' + esc(svc) + '</span>' : '')) + row('desc', 'Description', esc(((it && it.askPrice && l.desc === it.name) ? V2.prefs.typedName(l, it) : l.desc) || '—')) +
-      row('color', 'Color', esc(l.color || '—')) + row('pattern', 'Pattern', esc(l.pattern || '—')) + row('brand', 'Brand', esc(l.brand || '—')) + row('up', 'Upcharges', ups) + row('damage', '🟡 Damages', V2.detailedit.damagesHtml(l.stains, V2.detailedit.tagDamages((typeof withAll === 'function' ? withAll(v) : v).orders, l.hsl, det.orderId))) + (l.issue && l.issue.note ? row('issue', '⚠ Issue', esc(l.issue.note)) : '') + '</div>' +
+      row('color', 'Color', esc(l.color || '—')) + row('pattern', 'Pattern', esc(l.pattern || '—')) + row('brand', 'Brand', esc(l.brand || '—')) + row('up', 'Upcharges', ups) + row('damage', '🟡 Damages', V2.detailedit.damagesHtml(l.stains, V2.detailedit.tagDamages((typeof withAll === 'function' ? withAll(v) : v).orders, l.hsl, det.orderId))) + (l.issue && l.issue.note ? row('issue', '⚠ Issue', esc(l.issue.note)) : '') + (l.note ? row('note', '📝 Note', esc(l.note)) : '')   + '</div>' +
       (card ? cardSpotHtml(v, o, l, it) : '') +
       (card ? '<div class="row" style="margin-top:16px"><button class="go" data-act="det-piece-done" style="font-size:18px">✓ Done — back to the order ▶ <small>F12</small></button><button class="plain" data-act="det-ret-edit" data-f="all">✏️ Edit everything</button>' + (V2.pricing.validHsl(String(l.hsl || '').trim()) ? '<button class="plain" data-act="det-garhist" data-h="' + esc(String(l.hsl).trim()) + '">🕘 Its history</button>' : '') + (setP ? '' : '<button class="danger" data-act="det-remove" data-i="' + det.piece + '">Remove this piece</button>') + '</div></div>'
         : '<div class="row" style="margin-top:16px"><button class="go" data-act="det-piece-next" style="font-size:18px">✓ Accept returning item ▶ <small>F12</small></button><button class="plain" data-act="det-piece-done">Accept &amp; close</button><button class="danger" data-act="det-remove" data-i="' + det.piece + '">Remove this piece</button></div></div>'));
@@ -3862,6 +3942,7 @@
     else body = '<label>⑦ 🟡 Damages &amp; stains <span class="muted">(optional)</span></label>' + dxStainHtml(v, l, it) +
       '<label style="display:block;margin-top:10px">⑧ Description ' + V2.detailedit.descHint(it) + '<input id="dld" data-dp="desc" autocomplete="off" maxlength="120" placeholder="blue striped button-up shirt" oninput="descSuggest(this)" value="' + esc(V2.prefs.descWords(l, it, v.pricebook)) + '"></label><div id="dldsugg" class="chips" style="margin:3px 0"></div>' +
       '<div class="row" style="margin-top:10px;align-items:center;gap:8px;flex-wrap:wrap"><b>⑨ 📷 Photos</b> ' + phKit(l).photoThumbs(l, 'o', 0) + ' <label class="plain" style="cursor:pointer;display:inline-block;padding:6px 10px;border:1px solid var(--line);border-radius:8px">📷 Take photo<input type="file" accept="image/*" capture="environment" style="display:none" onchange="camFile(\'o\',0,this)"></label></div>' +
+      detPieceNote(o, l) + V2.detailedit.typedBox(l, it, o, !!det.fresh, det.typed && det.typed.lid === (l.lineId || '') ? det.typed : null) +
       detIssueBox(o, l, true);
     if ((s === 1 || s === 2) && it && it.askPrice) body = V2.detailedit.askPriceBox(l, it, !det.fresh && V2.detailedit.priceSet(o)) + body;
     main(detStaffNotes(v, o) + detTally(o) + prefBanner(cP) + detNoteCard(o) + '<div class="card det-step"><div class="row between"><h2 style="margin:0">👕 Piece ' + (det.piece + 1) + ' of ' + Math.max(o.pieces, det.draft.lines.length) + ': ' + esc(pieceName(l, book)) + '</h2><span class="big num" id="dp-price" style="font-size:22px">' + money(priceNow) + '</span></div>' + detRedoBox(o, l)   +
@@ -3948,7 +4029,7 @@
       var ok = V2.pricing.offeredForPiece(book, it).map(function (u) { return u.upId; });
       line.upcharges = (old.upcharges || []).filter(function (u) { return !u.upId || ok.indexOf(u.upId) >= 0; });
     }
-    if (old && old.prefOff) line.prefOff = old.prefOff.slice();
+    if (old && old.prefOff) line.prefOff = old.prefOff.slice(); if (old && old.note) line.note = old.note;
     if (old && old.issue) line.issue = old.issue;
     if (detIsWF(detOrder(v), it)) { line.desc = 'Wash & Fold'; line.baseCents = 0; line.wfLbs = 0; delete line.descWords; }
     var c = v.customers.filter(function (x) { return x.id === (detOrder(v) || {}).custId; })[0];
@@ -4037,7 +4118,8 @@
     }
     if (setP && (!opts.discounts || o.status === 'pickedup')) {
       var gn = 0; V2.detailedit.garmentFacts(lines, v.pricebook, o.custId, v.garments, setBase).forEach(function (g) { if (rec('garment.set', g.hsl, g)) gn++; });
-      toast((opts.said ? opts.said + ' · ' : '') + (gn ? '👕 ' + (gn === 1 ? 'Garment card' : gn + ' garment cards') + ' updated' : 'No garment card changed') + ' — ' + o.number + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + ', its total stays ' + money(o.total || 0) + (opts.leave && setRp && setRp.moved ? ' (to put ' + money(setRp.now) + ' on this ticket, open it and press 💾 Save)' : ''));
+      var wFix = V2.detailedit.wordsFix(o, lines, setBase, setRp && setRp.moved ? setRp.pieces : null)  , wOn = !!wFix && rec('order.set', o.id, { orderId: o.id, set: { words: wFix.words }, was: { words: wFix.was } }, opts.actor);
+      toast((opts.said ? opts.said + ' · ' : '') + (wOn ? '🧾 ' + o.number + ' says it now (🖨 print its ticket again if you need it) · ' : '') + (gn ? '👕 ' + (gn === 1 ? 'Garment card' : gn + ' garment cards') + ' updated' : 'No garment card changed') + ' — ' + o.number + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + ', its total stays ' + money(o.total || 0) + (setRp && setRp.pieces.some(function (p) { return p.typed; }) ? ' · 💲 the price typed by hand was not used' : '')   + (opts.leave && setRp && setRp.moved ? ' (to put ' + money(setRp.now) + ' on this ticket, open it and press 💾 Save)' : ''));
       var gBack = det.from || 'detail'; ls(detKey(o.id), null); det = null; detSaved = 'card'; if (opts.leave) { syncNow(); return; }
       if (typeof leaveTab === 'function') leaveTab(gBack); if (op && op.tab === tab) op.tab = gBack; tab = gBack; render(); syncNow(); return;
     }
@@ -4074,7 +4156,7 @@
     var lis = rp.pieces.map(function (p) { return '<li>Piece ' + p.n + ' · ' + esc(p.desc) + ': ' + money(p.wasCents) + ' → ' + money(p.nowCents) + '</li>'; }).join('');
     var tix = '🧾 This ticket too — re-price ' + money(rp.was) + ' → ' + money(rp.now);
     window.__v1modal('<h2>👕 This ticket, or its next visit?</h2><p><b>' + esc(o.number) + '</b> is Ready at <b>' + money(rp.was) + '</b>. What you changed prices it at <b>' + money(rp.now) + '</b>:</p><ul>' + lis + '</ul>' +
-      (why ? '<p class="muted">🧾 Not on this ticket: ' + esc(why) + '.</p>' : '') +
+      (why ? '<p class="muted">🧾 Not on this ticket: ' + esc(why) + '.</p>' : '') + (rp.pieces.some(function (p) { return p.typed; }) ? '<p>💲 <b>A price typed by hand is only for this ticket.</b> The garment card does not keep it.</p>' : '') +
       '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">' + (why ? '<button class="btn" disabled>' + tix + '</button>' : '<button class="btn green" data-act="det-set-ticket">' + tix + '</button>') +
       '<button class="btn" data-act="det-set-card">👕 Garment card only — for its next visit (this ticket stays ' + money(rp.was) + ')</button><button class="back" onclick="closeModal()">Cancel</button></div>' +
       '<p class="muted" style="margin-top:8px">Re-pricing asks for a PIN that can un-rack. It keeps the ticket Ready on its spot, does not text the customer and does not reprint the bag\'s invoice.</p>');
@@ -4088,9 +4170,12 @@
     if (!det.fresh) { var was = V2.detailedit.garmentDraft(draftFromOrder(o), o, v.garments), dS = JSON.stringify([d.lines, d.orderUpcharges]); if (dS === JSON.stringify([was.lines, was.orderUpcharges]) || (det.open && dS === det.open)) return true; }
     var wfWait = d.lines.filter(function (l) { return l.wfLbs === 0 && !l.wfLoad; }).length;
     if (wfWait && wfWait === d.lines.length) { detKeep(); return true; }
+    if (!det.fresh && !V2.detailedit.canEdit(o) && V2.detailedit.draftStale(d, o, det.base)) { ls(detKey(o.id), null); det = null;
+      toast('⚠ ' + o.number + ' was ' + (o.voided ? 'voided' : o.status === 'split' ? 'split into its bags' : 'picked up') + ' at another station while it was open here, so what you typed on it was not saved' + (o.status === 'pickedup' && !o.voided ? '. For the garment card, open the ticket, type it there and press 💾 Save to the garment card' : ''), true); return true; }
     if (!det.fresh && !V2.detailedit.canEdit(o)) { detKeep(); toast('⚠ ' + o.number + ' was ' + (o.voided ? 'voided' : o.status === 'split' ? 'split into its bags' : 'picked up') + ', so leaving did not change it — your edits are kept on this computer' + (o.status === 'pickedup' && !o.voided ? '; open it and press 💾 Save to the garment card to keep them on the garment card (its price never changes)' : ''), true); return true; }
     for (var i = 0; i < d.lines.length; i++) { var l = d.lines[i];
       if (!l.happyBag && !l.priceId && !(Number(l.baseCents) > 0) && !(Number(l.cents) > 0) && l.wfLbs == null && !l.wfLoad) { toast('Piece ' + (i + 1) + ' is not finished — choose what it is (or remove it). Detail saves when you leave, so it stays open until then.', true); det.mode = 'piece'; det.piece = i; render(); return false; } }
+    if (!det.fresh && V2.detailedit.typedLoose(d.lines, o) && !V2.detailedit.draftStale(d, o, det.base)) { detSaveNow({}); return !det; }
     detSaveNow({ leave: true, said: '💾 Saved as you left Detail' });
     return !det;
   }
@@ -4113,6 +4198,20 @@
     };
     var me = detRedoMe(vv); if (me) { mark(me, vv); return; }
     pinAsk({ title: '🔁 Redo — no charge', sub: 'Piece ' + (pi + 1) + ' (' + pieceName(l, vv.pricebook) + ') on ' + o.number + ' costs nothing. A manager or the owner approves a Redo with their PIN — it is written down under their name.', ok: '🔁 Approve the Redo', need: V2.detailedit.REDO_NEEDS, gate: 'redo ' + o.number, go: function (emp, v2) { mark(emp, v2); } });
+  }
+  /* @detail @price @input @permission */
+  function detTyped(act) {
+    var v = views(), o = det ? detOrder(v) : null, l = det && det.draft.lines[det.piece]; if (!l || !o) return true;
+    if (act === 'det-typed-x') { det.typed = null; render(); return true; }
+    var no = function (vv) { var l1 = det && det.draft.lines[det.piece]; return V2.detailedit.typedNo(l1, l1 && l1.priceId ? V2.pricebook.item(vv.pricebook, l1.priceId) : null, det.fresh ? null : detOrder(vv), vv.money, !!det.fresh, withAll(vv).orders); }, w0 = no(v); if (w0) { toast(w0, true); return true; }
+    if (act === 'det-typed') { det.typed = { lid: l.lineId || '', price: Number.isInteger(l.typedWas) ? (l.baseCents / 100).toFixed(2) : '', why: l.typedWhy || '' }; render(); setTimeout(function () { var a = document.getElementById('dltprice'); if (a) a.focus(); }, 0); return true; }
+    if (act === 'det-typed-off') { var r0 = V2.detailedit.typedSet(l, null); toast(r0.said, !!r0.bad); det.typed = null; detKeep(); render(); return true; }
+    var f = det.typed || {}, c = V2.detailedit.priceCents(f.price), t = V2.detailedit.typedSet(JSON.parse(JSON.stringify(l)), c || null, f.why, { id: 'x' }); if (!c) { toast('Type a price from $0.01 to $1,000', true); return true; } if (t.bad) { toast(t.said, true); return true; }
+    var oid = det.orderId, pi = det.piece, lid = l.lineId, why = f.why;
+    pinAsk({ title: '💲 ' + money(c) + ' for this piece', sub: 'Piece ' + (pi + 1) + ' (' + pieceName(l, v.pricebook) + ') on ' + o.number + ': ' + money(l.baseCents) + ' → ' + money(c) + '. Someone who may change prices enters their PIN — it goes on the Activity log under their name.', ok: '💲 Use this price', need: V2.detailedit.TYPED_NEEDS, gate: 'typed price ' + o.number, go: function (emp, v2) {
+      var l2 = det && det.orderId === oid && det.piece === pi ? det.draft.lines[pi] : null; if (!l2 || (lid ? l2.lineId !== lid : l2 !== l)) { toast('⚠ That piece is no longer open on Detail — no price was changed. Open it and type it again.', true); return; }
+      var n2 = no(v2 || views()); if (n2) { toast(n2, true); return; } var r = V2.detailedit.typedSet(l2, c, why, { id: emp.id, name: emp.name }, !det.fresh && o.status === 'ready'); toast(r.said, !!r.bad); if (r.bad) return; det.typed = null; detKeep(); render(); } });
+    return true;
   }
   /* @detail @input — every Detail button */
   function detAct(act, b) {
@@ -4150,7 +4249,7 @@
     }
     if (act === 'det-ret-edit') { var rf = b.dataset.f || ''; det.fullForm = det.piece; dwKit().openAll(det.piece);
       if (rf === 'item') { det.mode = 'pick'; det.pending = null; render(); window.scrollTo(0, 0); return true; }
-      render(); setTimeout(function () { var sel = { hsl: '#dlhsl', desc: '#dld', color: '#dlcolor', pattern: '#dlpattern', brand: '#dlbrand', issue: '[data-dp="issue"]', damage: '#dp-stain' }[rf], fe = sel ? document.querySelector(sel) : null; if (fe) { fe.focus(); try { fe.scrollIntoView({ block: 'center' }); } catch (e) {} } else if (rf === 'up') { var uh = document.querySelector('[data-act="det-up"]'); if (uh) try { uh.scrollIntoView({ block: 'center' }); } catch (e) {} } }, 0); return true; }
+      render(); setTimeout(function () { var sel = { hsl: '#dlhsl', desc: '#dld', color: '#dlcolor', pattern: '#dlpattern', brand: '#dlbrand', issue: '[data-dp="issue"]', note: '[data-dp="note"]'  , damage: '#dp-stain' }[rf], fe = sel ? document.querySelector(sel) : null; if (fe) { fe.focus(); try { fe.scrollIntoView({ block: 'center' }); } catch (e) {} } else if (rf === 'up') { var uh = document.querySelector('[data-act="det-up"]'); if (uh) try { uh.scrollIntoView({ block: 'center' }); } catch (e) {} } }, 0); return true; }
     if (act === 'det-change') { det.mode = 'pick'; det.pending = null; render(); window.scrollTo(0, 0); return true; }
     if (act === 'det-hslnew') { var hl = det.draft.lines[det.piece], vH = views(); if (!hl || !/^[12][0-9]{7}$/.test(String(hl.hsl || '').trim())) { toast('No heat-seal on this piece yet — scan one first', true); return true; }
       hslKit(vH, op ? V2.employees.emp(vH.staff, op.empId) : null).hslRetagAsk(String(hl.hsl).trim(), { oid: det.orderId, i: det.piece }); return true; }
@@ -4235,7 +4334,9 @@
           if (det && det.fresh && det.fresh.id === fid && det.fresh.redoAll) { delete det.fresh.redoAll; var r9 = V2.detailedit.redoAllOff(det.draft, v2.pricebook, { returningOf: function (l, i) { var hs = String(l.hsl || '').trim(); return !!(hs && V2.pricing.validHsl(hs) && tagSeenBefore(hs, i)); } }); detKeep(); toast(r9.said); render(); return; }
           var o8 = orderById(v2, fid); if (!o8 || !o8.redoAll || !det || det.orderId !== fid) { toast('Nothing changed — ' + (o8 ? o8.number + ' is not a Redo, or is no longer open here' : 'that order is gone')); render(); return; }
           if (!rec('order.redoSet', fid, { orderId: fid, on: false, by: String(owner.name || '—').slice(0, 80), byId: owner.id }, owner.id)) return;
+          det.base = V2.detailedit.baseRepriced(det.base, orderById(views(), fid));
           var r8 = V2.detailedit.redoAllOff(det.draft, v2.pricebook, { returningOf: function (l, i) { var hs = String(l.hsl || '').trim(); return !!(hs && V2.pricing.validHsl(hs) && tagSeenBefore(hs, i)); } });
+          detKeep();
           if (det.draft.lines.length) detSaveNow({ actor: owner.id, stay: true, said: r8.said }); else { toast(r8.said); render(); }
         } });
       return true;
@@ -4261,6 +4362,7 @@
         } });
       return true;
     }
+    if (act.indexOf('det-typed') === 0) return detTyped(act);
     if (act === 'det-pend-cancel') { det.pending = null; render(); return true; }
     if (act === 'det-pend-ok') {
       var p = det.pending; if (!p) return true; up = book.upcharges.filter(function (u) { return u.upId === p.upId; })[0]; if (!up) { det.pending = null; render(); return true; }
@@ -4297,6 +4399,7 @@
     }
     if (t.id === 'detq') { det.q = t.value; var pos = t.selectionStart; render(); var n = document.getElementById('detq'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } return; }
     if (t.dataset.dm && det.pending) { det.pending[t.dataset.dm] = t.value; return; }
+    if (t.dataset.dt) { if (det.typed) det.typed[t.dataset.dt] = t.value; return; }
     var k = t.dataset.dp, l = det.draft.lines[det.piece];
     if (!l && k === 'hsl' && /[0-9]/.test(t.value) && det.piece === det.draft.lines.length) { l = { desc: '', baseCents: 0, upcharges: [], lineId: uid('p') }; det.draft.lines.push(l); }
     if (!k || !l) return;
@@ -4344,6 +4447,7 @@
         dwKit().tagIn(det.piece, null); if (dwKit().wizard()) { detKeep(); detOpenPiece(det.piece); return; }
       }
     }
+    else if (k === 'note') { var pn = String(t.value).slice(0, 300); if (pn.trim()) l.note = pn; else delete l.note; }
     else if (k === 'issue') { var note = String(t.value).slice(0, 300); if (note.trim()) l.issue = { note: note, done: !!(l.issue && l.issue.done) }; else delete l.issue; }
     else if (k === 'wfnote') { var nv = views(), nit = V2.pricebook.item(nv.pricebook, l.priceId), nk = V2.detailextras.kitFor(nv.pricebook, { rateCents: nit ? nit.cents : 0 });
       if (l.wfLoad) nk.wfLoad(l, t.value); else if (l.wfLbs > 0) nk.wfWeight(l, l.wfLbs, t.value); else { var cn = String(t.value).replace(/[<>]/g, '').slice(0, 200); if (cn.trim()) l.wfNote = cn; else delete l.wfNote; }
@@ -4375,6 +4479,7 @@
     if (t.dataset.dp === 'brand' && det.mode === 'piece' && dwKit().wizard()) { ev.preventDefault(); brandFix(t); dwKit().brandAccept(det.piece); return; }
     if (t.dataset.dp === 'brand') { ev.preventDefault(); brandFix(t); var nc = document.querySelector('[data-dp="color"]'); if (nc) nc.focus(); return; }
     if (t.dataset.dm === 'amount' || t.dataset.dm === 'reason') { ev.preventDefault(); detAct('det-pend-ok', t); }
+    if (t.dataset.dt) { ev.preventDefault(); detAct('det-typed-ok', t); }
   });
 
   var asmS = { last: null, msg: null, bulk: false, pick: null, ask: null, split: null };
@@ -4716,9 +4821,9 @@
         (live(o) ? '<div class="asm-cur-c" style="margin-top:6px"><button class="plain" data-act="as-promise" data-id="' + esc(o.id) + '">📅 Change promised date</button></div>' : '') +
         asmSplitPanel(v, o) +
         (remOpen.length ? '<div class="asm-rem"><b>🔔 ' + remOpen.length + ' ASSEMBLY REMINDER' + (remOpen.length > 1 ? 'S' : '') + '</b></div>' : '') +
-        ((o.reminders || []).length ? o.reminders.map(function (r) { return '<label class="item" style="justify-content:flex-start;gap:10px;margin-top:4px"><input type="checkbox" data-remdone="' + esc(r.id) + '" data-order="' + esc(o.id) + '"' + (r.done ? ' checked' : '') + '> <span' + (r.done ? ' class="muted" style="text-decoration:line-through"' : '') + '>' + esc(r.text) + '</span></label>'; }).join('') : '') +
+        ((o.reminders || []).length ? o.reminders.map(function (r) { return tfixRem(o, r, ';margin-top:4px'); }).join('') : '') +
         o.lines.map(function (l, li) { var ib = inBay(o, l), door = deAsmRow(o, li);
-          return '<div class="asm-pc"' + door + '><div class="row between"><b>' + (li + 1) + '. ' + esc(l.desc || '⚠ not detailed') + (door ? ' <span class="muted" style="font-size:11px">✏️</span>' : '') + '</b></div>' +
+          return '<div class="asm-pc"' + door + '><div class="row between"><b>' + (li + 1) + '. ' + esc(l.desc || '⚠ not detailed') + (door ? ' <span class="muted" style="font-size:11px">✏️</span>' : '') + '</b></div>' + (l.note ? '<div style="font-size:13px">📝 ' + esc(l.note) + '</div>' : '')   +
             '<div class="muted" style="font-size:12px">' + (l.hsl ? '🏷 ' + esc(l.hsl) + ' ' : '') + (l.happyBag ? '<span class="pill">rides the first bag</span>' : ib ? '<span class="pill asm-in">✓ in bay ' + (o.bay || '') + '</span> <button class="plain asm-out" data-act="as-unscan" data-id="' + esc(o.id) + '" data-line="' + esc(l.lineId) + '">↩ out</button>' : '<span class="pill asm-wait">' + (o.atSpot && o.atSpot[l.lineId] ? '🧴 at spotting' : 'not yet') + '</span>') + '</div></div>'; }).join('') +
         V2.detailedit.asmNote(o) + issuesNote(openIssues([o]), false) +
         (live(o) ? '<div class="row" style="margin-top:8px"><label style="flex:1">Add a reminder<input id="as-rem" autocomplete="off" placeholder="e.g. button missing — tell the counter"></label><button class="plain" data-act="as-rem-add" data-id="' + esc(o.id) + '">Add</button></div>' : '') +
@@ -4846,7 +4951,7 @@
   /* @sms @assemble */
   function asmReadyHeld(oid) { var v = views(), o = orderById(v, oid); return !o || !!V2.texts.readyText(o, v.pricebook, v.orders, v.customers, v.money).held; }
   /* @sms @assemble @order */
-  function asmRush(oid, parent) { var o = orderById(views(), oid); return !!((o && o.rush) || (parent && parent.rush)); }
+  function asmRush(oid, parent) { var o = orderById(views(), oid); if (o && o.rushSet) return !!o.rush;   return !!((o && o.rush) || (parent && parent.rush)); }
   /* @sms @switch — an automatic text */
   function textOut(kind, custId, d, orderIds, after) {
     if (!d.sent) { rec('text.logged', custId, { custId: custId, kind: kind, status: 'not-sent', orderIds: (orderIds || []).slice(0, 50), reason: String(d.reason || '').slice(0, 300) }); return; }
@@ -5059,7 +5164,7 @@
     if (rt.cid) { renderRouteStop(v, k); return; }
     var cur = rt.day === weds[0], dk = doorKit(v);
     var chips = function (list, curV, act, lab) { return list.map(function (x) { return '<button class="chip' + (x === curV ? ' on' : '') + '" data-act="' + act + '" data-v="' + esc(x) + '">' + esc(lab ? lab(x) : x) + '</button>'; }).join(''); };
-    main('<div class="card"><h2>Route</h2><div class="chips">' + chips(routes, rt.route, 'rt-route') + ' <button class="chip" onclick="addRoute()">＋ route</button></div>' +
+    main('<div class="card"><h2>Route</h2><div class="chips">' + chips(routes, rt.route, 'rt-route') + ' <button class="chip" onclick="addRoute()">＋ route</button> <button class="chip" onclick="renameRoute(' + jsArg(rt.route) + ')">✏️ Rename this route</button></div>' +
       (k.routeCustomersOn(rt.route).length ? '' : '<div class="panel" style="background:#fff7e0;border:1px solid #f0d98a;color:#1d232b"><div><b>⚠️ "' + esc(rt.route) + '" has no customers on it.</b></div><p class="help" style="margin:4px 0 8px">An empty route still shows in this picker and opens to a blank board, which is confusing to click.</p><button class="back" onclick="removeRoute(' + jsArg(rt.route) + ')">✕ Remove this empty route</button></div>') +
 
       '<div class="chips" style="margin-top:8px">' + chips(weds, rt.day, 'rt-day', function (d) { return (d === weds[0] ? 'This run · ' : '') + V2.usdates.usDay(d); }) + '</div>' +
@@ -5075,10 +5180,10 @@
   function rtStopKit(v) { var me = op ? V2.employees.emp(v.staff, op.empId) : null;
     return V2.route.kitFor(v.pricebook, v.orders, v.customers, v.money, logFold('routeLog').log, { go: function (s2, p) { routeGo(s2, p); },     toast: function (m) { toast(m); }, confirm: function (m) { return window.confirm(m); }, document: document,
       empName: function () { return (me && me.name) || ''; }, custName: function (c) { var c2 = v.customers.filter(function (x) { return x.id === c.id; })[0]; return c2 ? custName(c2) : ''; },
-      modal: function (h) { window.__v1modal(h); }, askText: function (o, cb) { askBox({ title: o.title, label: o.label, ok: o.ok || 'OK' }, function (t) { if (o.required && !String(t || '').trim()) return; cb(t); }); },
+      modal: function (h) { window.__v1modal(h); }, askText: function (o, cb) { askBox({ title: o.title, message: o.message, label: o.label, value: o.value, ok: o.ok || 'OK' }, function (t) { if (o.required && !String(t || '').trim()) return; cb(t); }); },
       ownerGate: function (msg) { if (me && me.role === 'owner') return true; toast(msg, true); return false; },
       onSave: saveAs(function () { return me ? me.id : null; }) }); }
-  ['setStop', 'moveStop', 'toggleAlways', 'toggleSkipWeek', 'requestPickup', 'clearPickup', 'removeFromRoute', 'addRoute', 'removeRoute'].forEach(function (fn) { window[fn] = function () { var k = rtStopKit(views()); return k[fn].apply(null, arguments); }; });
+  ['setStop', 'moveStop', 'toggleAlways', 'toggleSkipWeek', 'requestPickup', 'clearPickup', 'removeFromRoute', 'addRoute', 'removeRoute', 'renameRoute'].forEach(function (fn) { window[fn] = function () { var k = rtStopKit(views()); return k[fn].apply(null, arguments); }; });
   var rtW = {};
   /* @route @money @card @switch @driver @stop — the route door kit on what this tablet holds */
   function doorKit(v, more) { var me = op ? V2.employees.emp(v.staff, op.empId) : null;
@@ -5463,7 +5568,7 @@
       (t.rack ? '<p style="text-align:center;font-weight:800;font-size:22px;margin:6px 0">' + esc(t.rack) + '</p>' : '') + '<div class="row" style="margin-top:10px"><button class="go" data-act="tk-close">Close</button></div></div>';
   }
   /* @settings @store — the Settings store picker's choices */
-  function setStoreOpts(v) { var sts = v.pricebook.stores || {}, ids = Object.keys(sts).sort(function (a, b) { return Number(a) - Number(b); }); if (!ids.length) ids = V2.stores.counterIds.map(String); if (ids.indexOf(store()) < 0) ids.push(store());
+  function setStoreOpts(v) { var sts = v.pricebook.stores || {}, ids = Object.keys(sts).sort(function (a, b) { return Number(a) - Number(b); }); if (!ids.length) ids = V2.stores.counterIds.map(String); ids = ids.filter(function (k) { return k === store() || !storeShut(k); }); if (ids.indexOf(store()) < 0) ids.push(store());
     return ids.map(function (k) { return opt(k, sts[k] ? sts[k].name : storeName(k), allStores() ? '' : store()); }).join(''); }
   /* @screen @settings @print @agent — this tablet's store, its printing switch */
   function renderSettings() {
@@ -5475,7 +5580,7 @@
       '<button class="go">Save</button></form>' +
       '<p class="' + (printOn() ? 'warn' : 'muted') + '" style="margin-top:12px">' + (printOn() ? 'Printing is ON: this tablet prints tickets through ' + (useAgentHere() ? 'its print agent' : 'the browser\'s print box') + '.' : 'Printing is off on this tablet: tickets are shown on screen, never sent to a printer. Tick the box above to turn it on.') + '</p>' +
       '<p id="agStatus" style="margin:2px 0 2px 22px"><span class="muted">checking this PC\'s print agent…</span></p>' +
-      '<p style="margin:0 0 6px 22px"><button class="back" type="button" onclick="agentTestPrint()">🖨 Print a test ticket (real barcode)</button> <span class="help">Prints a self-test with a scannable barcode via this PC\'s agent. If it errors or the barcode looks blocky, see setup/PRINTING.md.</span></p>' +
+      '<p style="margin:0 0 6px 22px"><button class="back" type="button" onclick="agentTestPrint()">🖨 Print a test ticket (real barcode)</button> <span class="help">Prints a self-test with a scannable barcode via this PC\'s agent. If it errors or the barcode looks blocky: ' + esc(V2.printagent.GUIDE) + '.</span></p>' +
       '<p class="muted" style="margin-top:12px">Sales tax here: <b>' + pct(taxRate(v)) + '</b>, from the price book (the shop\'s own rate, set per store in Admin; it is not a tablet setting).</p>' +
       '<p class="muted">Tablet <b>' + esc(S.id) + '</b>' + (ls('dcpos-v2-sc-wsname') ? ' · ' + esc(ls('dcpos-v2-sc-wsname')) : '') + '. Its log lives in this browser and on the hub; nothing here deletes it.</p></div>');
     setTimeout(function () { paKit().agentStatusCheck(); }, 120);
@@ -5548,7 +5653,7 @@
     if (!qb) return h + '<p style="margin-top:10px"><button class="go" data-act="adm-take-load" data-m="' + mo + '" data-to="' + to + '"' + pace + (admTake.busy ? ' disabled' : '') + '>' + (admTake.busy ? '📗 Reading QuickBooks…' : '📗 Read ' + esc(lbl) + ' from QuickBooks') + '</button></p>' + (admTake.err ? '<p class="warn">⚠ ' + esc(admTake.err) + '</p>' : '') + '</div>';
     var sales = reportKit(v).salesTaxReportData(from, to, false).stores.reduce(function (s, r) { return s + (r.netSub != null ? r.netSub : r.sub) - ((r.since && r.since.sub) || 0); }, 0);
     var me = admEmp(v), pk = payrollKit(v), per = { start: new Date(y, mi, 1).getTime(), end: isCur ? now.getTime() : new Date(y, mi + 1, 0, 23, 59, 59, 999).getTime(), label: lbl };
-    var rows = (v.staff.employees || []).map(function (e) { var r = pk.payrollRow(e.id, per); return { name: e.name || '', gross: Number(r.gross) || 0, owner: !!me && e.id === me.id }; }).filter(function (r) { return r.gross > 0; });
+    var rows = (v.staff.employees || []).map(function (e) { return { name: e.name || '', gross: V2.payroll.grossFor(pk, e.id, per), owner: !!me && e.id === me.id }; }).filter(function (r) { return r.gross > 0; });
     var t = V2.reports.monthTake({ sales: sales, payroll: rows, qbLines: qb.lines, empTaxPct: 0.09 }), d = function (x) { return money(Math.round(x * 100)); };
     var line = function (k, x, bold, note) { return '<tr><td>' + (bold ? '<b>' + k + '</b>' : k) + (note ? ' <span class="muted">' + note + '</span>' : '') + '</td><td class="num">' + (bold ? '<b>' + d(x) + '</b>' : d(x)) + '</td></tr>'; };
     h += '<p class="muted" style="margin-top:8px">' + esc(lbl) + ' · sales are what was picked up (before tax); costs are QuickBooks\' as booked (cash basis), less the sales tax it pays over.</p><table><tbody>' +
@@ -5603,13 +5708,28 @@
   /* @payroll */
   function payrollKit(v, ref) { return V2.payroll.kitFor(v.staff, v.clock, logFold('punches'), ref, function (r) { return admCan(v, r); }, null, payUi(v)); }
   /* @payroll @permission */
-  window.setVacUsed = function (empId, ref, val) { var v = views(); if (!admCan(v, 'employees')) { toast('🔒 Vacation hours need the employees right', true); return; } payrollKit(v, ref).setVacUsed(empId, ref, val); };
+  window.setVacUsed = function (empId, ref, val) { var v = views(); if (!admCan(v, 'employees')) { toast('🔒 Vacation hours need the employees right', true); return; } savePass(admEmp(v), function () { payrollKit(views(), ref).setVacUsed(empId, ref, val); }); };
   /* @payroll @email — the payroll kit's doors */
-  function payUi(v) { var pb = v.pricebook || {}; return { storeCol: function (id, p) { return laborCol(v, id, p); }  , accountantEmail: pb.accountantEmail || '', payrollCc: pb.payrollCc || '', window: window, document: document, toast: function (m) { toast(m); },
+  function payUi(v) { var pb = v.pricebook || {}; return { payRules: pb.payRules || null  , vacPaid: pb.vacPaid || null  , storeCol: function (id, p) { return laborCol(v, id, p); }  , accountantEmail: pb.accountantEmail || '', payrollCc: pb.payrollCc || '', window: window, document: document, toast: function (m) { toast(m); },
     onSave: saveAs(function () { var e = admEmp(views()); return e ? e.id : null; }), denyMsg: function () { toast('🔒 Not allowed — ask a manager', true); }, empName: function () { var e = admEmp(views()); return e ? e.name : ''; },
     logEvent: function (type, detail) { var e = admEmp(views()); rec('audit.logged', 'station', { job: 'station', type: String(type).slice(0, 60), detail: String(detail == null ? '' : detail).slice(0, 600) }, e ? e.id : null); },
     go: function (s2, p) { if (p && p.ppRef) adm.ppRef = p.ppRef; render(); },
     modal: function (h) { window.__v1modal(h); ['acctTo', 'acctCc'].forEach(function (id) { var el = document.getElementById(id); if (el) { el.removeAttribute('onchange'); el.addEventListener('change', function () { payAddrSave(id, el.value.trim().slice(0, 200)); }); } }); } }; }
+  var ADM_PASS = { 'adm-item': 1, 'adm-up': 1, 'adm-store': 1, 'adm-lists': 1, 'adm-rules': 1, 'adm-retire': 1, 'adm-role': 1, 'adm-credit': 1, 'adm-prop-ok': 1, 'adm-prop-all': 1, 'adm-prop-no': 1, 'adm-numbering': 1 }, passFree = {};
+  /* @permission @hub @admin */
+  function savePass(me, go) {
+    if (!me) return; var id = String(me.id), g = grantsHeld()[id], ms = g ? Number(g.exp) - Date.now() : -1;
+    if (ms > 60000 || Number(passFree[id]) > Date.now()) { go(); return; }
+    var fin = function (g2) { if (g2) { go(); return; } passFree[id] = Date.now() + 10 * 60000; go();
+      setTimeout(function () { toast('Kept on this tablet — the hub could not check the PIN just now. It is saved for the shop once ' + me.name + ' types their PIN here with the internet back', true); }, 0); };
+    var ask = function () { pinAsk({ title: 'Your PIN again', sub: 'Admin has been open more than 30 minutes, and a change like this needs a fresh PIN. What you typed is still here.', ok: 'Save it', need: 'admin', gate: 'admin save, PIN again',
+      cancel: function () { toast('Not saved. What you typed is still here — press Save again when you are ready', true); },
+      go: function (emp) { if (String(emp.id) !== id) { toast('🔒 That PIN is ' + emp.name + '\'s — Admin is open for ' + me.name + '. Nothing was saved.', true); return; } grantNow(emp.id).then(fin, function () { fin(null); }); } }); };
+    if (ms > 0) { grantAsk({ grant: g }).then(function (g2) { if (g2) go(); else ask(); }, ask); return; }
+    ask();
+  }
+  /* @permission @admin */
+  function passFirst(name, go) { var me = ADM_PASS[name] ? admEmp(views()) : null; if (me) savePass(me, go); else go(); }
   var addrPassing = false;
   /* @permission @hub @settings @email */
   function addrPass(me, what, go) {
@@ -5658,6 +5778,7 @@
     var ref = adm.ppRef || Date.now(), k = payrollKit(v, ref), p = k.payPeriodOf(ref), html = k.adminPayroll();
     var cut = html.indexOf('<div class="panel"'); if (cut > 0) html = html.slice(cut);
     html = html.replace(/<button class="back" onclick="payrollEmp\('([^']+)',[^)]*\)">entries<\/button>/g, function (m, id) { return admCan(v, 'employees') ? '<keepbtn class="back" data-act="adm-edit" data-kind="emp" data-id="' + esc(id) + '">✏ Rate &amp; details</button>' : m; });    
+    html = html.replace(/<button class="back" onclick="payrollHol\('([^']+)',([0-9]+)\)">✏<\/button>/g, function (m, id, r) { return '<keepbtn class="back" title="Correct the holiday hours" data-act="adm-hol" data-id="' + esc(id) + '" data-ref="' + esc(r) + '">✏</button>'; });
     html = html.replace(/onchange="setVacUsed\(/g, 'data-keep-onchange="setVacUsed(');
     html = html.replace(/<button ([^>]*)onclick="(exportPayroll|emailPayroll)\(/g, '<keepbtn $1data-keep-onclick="$2(');
     html = html.replace(/<button[^>]*>[\s\S]*?<\/button>/g, '').replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*)/gi, '').replace(/data-keep-onchange="/g, 'onchange="');
@@ -5672,15 +5793,16 @@
   function fromLocal(s) { if (!s) return null; var t = new Date(String(s)).getTime(); return isNaN(t) ? null : t; }
   /* @payroll @timeclock */
   function entriesOf(v, empId, p) {
-    var pf = logFold('punches'), now = Date.now();
-    return V2.payroll.v1Timeclock(pf, v.clock).filter(function (x) { return x.empId === empId && (x.out || (x.voided ? x.in : now)) >= p.start && x.in <= p.end; })
+    var pf = logFold('punches'), now = Date.now(), gone = (V2.employees.emp(v.staff, empId) || {}).active === false;
+    return V2.payroll.v1Timeclock(pf, v.clock).filter(function (x) { return x.empId === empId && (x.out || (x.voided || gone ? x.in : now)) >= p.start && x.in <= p.end; })
       .sort(function (a, b) { return a.in - b.in; }).map(function (x) { x.v1 = pf.rowById.has(x.id); return x; });
   }
   /* @payroll @timeclock @render — Time entries */
   function admEntries(v, p) {
-    var emps = v.staff.employees.filter(function (e) { return e.active !== false; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    var here = {}, nowT = Date.now(), off = {}; v.staff.employees.forEach(function (e) { if (e.active === false) off[e.id] = 1; });     V2.payroll.v1Timeclock(logFold('punches'), v.clock).forEach(function (x) { if ((x.out || (x.voided || off[x.empId] ? x.in : nowT)) >= p.start && x.in <= p.end) here[x.empId] = 1; });
+    var emps = v.staff.employees.filter(function (e) { return e.active !== false || here[e.id]; }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
     var sel = emps.some(function (e) { return e.id === adm.ppEmp; }) ? adm.ppEmp : null;
-    var h = '<div class="card"><h2>Time entries</h2><div class="chips">' + emps.map(function (e) { return '<button class="chip' + (sel === e.id ? ' on' : '') + '" data-act="adm-ppemp" data-id="' + esc(e.id) + '">' + esc(e.name) + '</button>'; }).join('') + '</div>';
+    var h = '<div class="card"><h2>Time entries</h2><div class="chips">' + emps.map(function (e) { return '<button class="chip' + (sel === e.id ? ' on' : '') + '" data-act="adm-ppemp" data-id="' + esc(e.id) + '">' + esc(e.name) + (e.active === false ? ' <span class="muted">no longer active</span>' : '') + '</button>'; }).join('') + '</div>';
     if (!sel) return h + '<p class="muted" style="margin-top:8px">Pick a person to see their shifts this period.</p></div>';
     var list = entriesOf(v, sel, p), canPay = admCan(v, 'payroll'), ed = adm.ppEdit, x = ed && ed.id ? list.filter(function (e) { return e.id === ed.id; })[0] : null;
     var sob = staffKit(v, { me: adm.emp, can: function (r) { return admCan(v, r); } }).signOffBanner(V2.employees.emp(v.staff, sel), sel); if (sob) h += '<div class="v1rep" style="margin-top:8px">' + sob + '</div>';
@@ -5693,7 +5815,7 @@
     var rowK = staffKit(v);
     h += '<table style="margin-top:10px"><thead><tr><th>Clock in</th><th>Clock out</th><th class="num">Hours</th><th></th></tr></thead><tbody>' +
       (list.length ? list.map(function (e) {
-        var acts = e.voided ? '' : canPay ? '<button class="plain" data-act="adm-ppfix" data-id="' + esc(e.id) + '">Fix</button> ' + (adm.arm === 'pp:' + e.id ? '<button class="danger" data-act="adm-ppvoid" data-id="' + esc(e.id) + '">Tap again — void it (kept on record, never paid)</button>' : '<button class="plain" data-act="adm-pparm" data-id="' + esc(e.id) + '">Void</button>') : '';
+        var acts = e.voided ? (canPay && e.out ? '<button class="plain" data-act="adm-ppback" data-id="' + esc(e.id) + '">Bring it back</button>' : '')   : canPay ? '<button class="plain" data-act="adm-ppfix" data-id="' + esc(e.id) + '">Fix</button> ' + (adm.arm === 'pp:' + e.id ? '<button class="danger" data-act="adm-ppvoid" data-id="' + esc(e.id) + '">Tap again — void it (kept on record, never paid)</button>' : '<button class="plain" data-act="adm-pparm" data-id="' + esc(e.id) + '">Void</button>') : '';
         if (!e.voided) acts = laborShiftTag(v, e) + acts;
         return rowK.entryRowHtml(e, p.start).replace(/<\/tr>$/, '<td>' + (e.v1 ? '<span class="muted">v1</span> ' : '') + acts + '</td></tr>');
       }).join('') : '<tr><td colspan="4" class="muted">No entries this period.</td></tr>') + '</tbody></table>';
@@ -5701,19 +5823,24 @@
     return h + '</div>';
   }
   /* @payroll @timeclock @fact — a shift added, changed or voided */
-  function ppWrite(kind, empId, x, ni, no, pe) {
+  function ppWrite(kind, empId, x, ni, no, pe, why) {
     var at = Date.now(), pf = logFold('punches'), ack = null, ok = false, r = x && x.v1 ? Object.assign({}, pf.rowById.get(x.id)) : null; if (r) delete r.src;
     if (kind === 'add') { ok = rec('clock.manual', empId, { empId: empId, in: ni, out: no }, pe.id); ack = V2.payroll.ackFor('add', empId, pe, '', V2.payroll.shiftWords(ni, no), { inNow: ni, outNow: no }, at, uid('ta')); }
     else if (kind === 'edit') {
       ok = r ? rec('punch.row', x.id, Object.assign(r, { in: ni, out: no || null, edited: true, editBy: pe.name, editAt: at }), pe.id) : rec('clock.edit', empId, no ? { empId: empId, shiftId: x.id, in: ni, out: no } : { empId: empId, shiftId: x.id, in: ni }, pe.id);
       ack = V2.payroll.ackFor('edit', empId, pe, V2.payroll.shiftWords(x.in, x.out), V2.payroll.shiftWords(ni, no), { inWas: x.in, outWas: x.out, inNow: ni, outNow: no }, at, uid('ta'));
+    } else if (kind === 'back') {
+      if (r) { delete r.voidBy; delete r.voidAt; }
+      ok = r ? rec('punch.row', x.id, Object.assign(r, { voided: false, edited: true, editBy: pe.name, editAt: at }), pe.id) : rec('clock.void', empId, { empId: empId, shiftId: x.id, undo: true, reason: why }, pe.id);
+      if (ok && r) rec('audit.logged', 'station', { job: 'station', type: 'PAYROLL EDIT', detail: (empName(views(), empId) + ' · a voided shift brought back · ' + V2.payroll.shiftWords(x.in, x.out) + ' · ' + why).slice(0, 600) }, pe.id);
+      ack = V2.payroll.ackFor('add', empId, pe, 'VOIDED', V2.payroll.shiftWords(ni, no) + ' — brought back: it counts again', { inNow: ni, outNow: no }, at, uid('ta'));
     } else {
       ok = r ? rec('punch.row', x.id, Object.assign(r, { voided: true, voidBy: pe.name, voidAt: at, edited: true }), pe.id) : rec('clock.void', empId, { empId: empId, shiftId: x.id }, pe.id);
       ack = V2.payroll.ackFor('delete', empId, pe, V2.payroll.shiftWords(x.in, x.out), 'VOIDED — kept on record', { inWas: x.in, outWas: x.out }, at, uid('ta'));
     }
     if (!ok) return false;
     if (ack) rec('punch.ack', ack.ackId, ack, pe.id);
-    adm.ppEdit = null; adm.arm = null; toast((kind === 'add' ? 'Shift added' : kind === 'edit' ? 'Time changed' : 'Shift voided — kept on record') + (ack && !ack.self ? ' · they sign off at their next clock-in' : '')); render(); syncNow(); return true;
+    adm.ppEdit = null; adm.arm = null; toast((kind === 'add' ? 'Shift added' : kind === 'edit' ? 'Time changed' : kind === 'back' ? 'Shift brought back — it counts again' : 'Shift voided — kept on record') + (ack && !ack.self ? ' · they sign off at their next clock-in' : '')); render(); syncNow(); return true;
   }
   /* @payroll @print */
   function admPayPrint(v) {
@@ -5731,13 +5858,13 @@
   /* @store @timeclock */
   function laborStoreOf(v) { return laborRules(v).storeOf; }
   /* @store @report @payroll */
-  function laborSplit(v, p) { var R = laborRules(v); return V2.payroll.laborByStore(v.staff, v.clock, logFold('punches'), p, R.storeOf, R.mainAt, Object.keys((v.pricebook && v.pricebook.stores) || {})); }
+  function laborSplit(v, p) { var R = laborRules(v); return V2.payroll.laborByStore(v.staff, v.clock, logFold('punches'), p, R.storeOf, R.mainAt, Object.keys((v.pricebook && v.pricebook.stores) || {}), (v.pricebook && v.pricebook.payRules) || null, (v.pricebook && v.pricebook.vacPaid) || null); }
   /* @store @render */
   function laborH(h) { return (Math.round(Number(h) || 0) / 100).toFixed(2); }
   /* @store @render */
   function laborStoreSel(v, name, cur, first) {
     var bk = (v.pricebook && v.pricebook.stores) || {};
-    return '<select name="' + esc(name) + '">' + (first ? opt(first[0], first[1], cur) : '') + Object.keys(bk).map(function (id) { return opt(id, (bk[id] && bk[id].name) || ('Store ' + id), cur); }).join('') + '</select>';
+    return '<select name="' + esc(name) + '">' + (first ? opt(first[0], first[1], cur) : '') + Object.keys(bk).filter(function (id) { return id === String(cur) || !(bk[id] && bk[id].retired); }).map(function (id) { return opt(id, (bk[id] && bk[id].name) || ('Store ' + id), cur); }).join('') + '</select>';
   }
   /* @store @report @render */
   function laborDay(s, end) { var m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(String(s || '')); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0).getTime() : null; }
@@ -5848,7 +5975,7 @@
   window.voidOrder = function (id) { window.routeOrder(id); };
   /* @backup @admin @screen */
   window.backupReport = function () { loadHubStatus(true); var tries = 0; (function show() { if (hubStat.data || hubStat.err || tries++ > 40) { backupKit(false).backupReport(); return; } setTimeout(show, 100); })(); };
-  var admC = { q: '', dupe: null, keep: null, mq: '' };
+  var admC = { q: '', dupe: null, keep: null, mq: '', old: false };
   /* @customer @admin — the name in a list */
   function admCustName(c) { return nameKit().custListLabel(c).replace(/^, |, $/g, '').trim() || c.business || '(no name)'; }
   /* @customer @store @admin */
@@ -5935,7 +6062,13 @@
       (shown.map(function (c) { var a = mc[c.id] || {}, empty = !V2.custadmin.hasHistory(v, c);
         return '<tr><td><button class="plain" data-act="adm-copen" data-id="' + esc(c.id) + '"><b>' + esc(admCustName(c)) + '</b> ▸</button></td><td class="num">' + esc(fmtPh(((c.phones || [])[0] || {}).number || '')) + '</td><td>' + esc(sto(c)) + '</td><td>' + (c.isAccount ? 'Yes' : '—') + '</td><td class="num">' + money(a.balance || 0) + '</td>' + (own ? '<td class="num">' + money(a.credit || 0) + '</td>' : '') +
           '<td style="white-space:nowrap">' + (own ? '<button class="plain" data-act="adm-credit" data-id="' + esc(c.id) + '" title="Set store credit (owner)">🎟</button> <button class="plain" data-act="adm-merge" data-id="' + esc(c.id) + '" title="Merge this duplicate INTO another customer">🔀 merge</button>' + (empty ? ' <button class="plain" data-act="adm-cretire" data-id="' + esc(c.id) + '" title="Retire (no orders on file)">🗑 retire</button>' : '') : '') + '</td></tr>'; }).join('') ||
-        '<tr><td colspan="7" class="muted">No customer matches that search.</td></tr>') + (list.length > 300 ? '<tr><td colspan="7" class="muted">Showing the first 300 of ' + list.length + ' — type to narrow.</td></tr>' : '') + '</tbody></table></div></div>';
+        '<tr><td colspan="7" class="muted">No customer matches that search.</td></tr>') + (list.length > 300 ? '<tr><td colspan="7" class="muted">Showing the first 300 of ' + list.length + ' — type to narrow.</td></tr>' : '') + '</tbody></table></div>' + (own ? admCustOld(v, q, cF) : '') + '</div>';
+  }
+  /* @customer @admin @owner @render */
+  function admCustOld(v, q, cF) {
+    var all = v.customers.filter(function (c) { return c.retired && !c.mergedInto; }), hit = all.filter(function (c) { return cF.find(c, q); }).slice(0, 100); if (!all.length) return '';
+    return '<div style="margin-top:12px"><button class="plain" data-act="adm-cold">' + (admC.old ? '▾' : '▸') + ' 🗑 Retired customers (' + all.length + ')</button>' + (!admC.old ? '' : '<p class="muted">Kept on file, not offered anywhere. The search box above looks here too.</p><div class="list">' +
+      (hit.map(function (c) { return '<div class="item"><span><b>' + esc(admCustName(c)) + '</b> <span class="muted">' + esc(fmtPh(((c.phones || [])[0] || {}).number || '')) + ' · ' + esc(c.retiredReason || '') + '</span></span><button class="plain" data-act="adm-cback" data-id="' + esc(c.id) + '">↩ Bring back</button></div>'; }).join('') || '<p class="muted">No retired customer matches that search.</p>') + '</div>') + '</div>';
   }
   var admA = { fe: '', fw: '', ft: '', fd1: '', fd2: '', q: '', v1: false }, admTW = {}, actCache = { n: -1, rows: [] };
   var actFcat = '';
@@ -5945,7 +6078,7 @@
   window.actGo = function (p) { p = p || {}; if ('fcat' in p) actFcat = String(p.fcat || ''); if ('ft' in p) admA.ft = String(p.ft || ''); if ('fe' in p) admA.fe = String(p.fe || ''); render(); };
   /* @log @admin */
   function actRows(v) { if (actCache.n === S.log.size()) return actCache.rows; var ev = S.log.all(), oN = {}, oS = {}, cN = {}; v.orders.forEach(function (o) { oN[o.id] = o.number; oS[o.id] = o.store; }); v.customers.forEach(function (c) { cN[c.id] = admCustName(c); });
-    actCache = { n: ev.length, rows: V2.activity.rowsOf(ev, { staffName: function (id) { var e = id ? V2.employees.emp(v.staff, id) : null; return e ? e.name : ''; }, orderNo: function (id) { return oN[id] || id; }, orderStore: function (id) { return oS[id] || null; }, custName: function (id) { return cN[id] || id || ''; } }) }; return actCache.rows; }
+    actCache = { n: ev.length, rows: V2.activity.rowsOf(ev, { staffName: function (id) { var e = id ? V2.employees.emp(v.staff, id) : null; return e ? e.name : ''; }, orderNo: function (id) { return oN[id] || id; }, orderStore: function (id) { return oS[id] || null; }, custName: function (id) { return cN[id] || id || ''; }, late: V2.activity.lateOf(foldOnce('orders').notes) }) }; return actCache.rows; }
   /* @log @admin — the Activity rows the filters leave, newest first */
   function actList(v) { var t0 = admA.fd1 ? Date.parse(admA.fd1 + 'T00:00:00') : -Infinity, t1 = admA.fd2 ? Date.parse(admA.fd2 + 'T23:59:59.999') : Infinity, q = admA.q.toLowerCase();
     var out = actRows(v).filter(function (a) { if (actFcat === 'timeclock' && V2.trail.TIMECLOCK_TYPES.indexOf(a.type) < 0) return false; if (!admA.v1 && a.src === 'v1') return false; if (admA.fe && a.emp !== admA.fe) return false; if (admA.fw && a.ws !== admA.fw) return false; if (admA.ft && a.type !== admA.ft) return false; if (a.ts < t0 || a.ts > t1) return false; if (q && (a.type + ' ' + a.detail + ' ' + a.emp).toLowerCase().indexOf(q) < 0) return false; return true; }).slice().sort(function (x, y) { return (y.ts || 0) - (x.ts || 0); });
@@ -5992,7 +6125,9 @@
     var punches = logFold('punches'), pk = V2.payroll.kitFor(v.staff, v.clock, punches, null, null);
     var signF = staffKit(v, { me: e.id, isOwner: function () { return own; }, can: function (r) { return admCan(v, r); } }).adminFlagsHtml(); if (signF) h += '<div class="v1rep">' + signF + '</div>';
     if (own) {
-      var long = V2.payroll.v1Timeclock(punches, v.clock).filter(function (x) { return pk.isStaleOpen(x); });
+      var open24 = V2.payroll.v1Timeclock(punches, v.clock).filter(function (x) { return pk.isStaleOpen(x); }), long = open24.filter(function (x) { return !pk.isGone(x.empId); }), left = open24.filter(function (x) { return pk.isGone(x.empId); });
+      if (left.length) h += '<div class="card" style="border:2px solid var(--bad);margin-bottom:8px"><b style="color:var(--bad)">⏰ Never clocked out before their PIN was switched off</b> <span class="muted">— that shift counts no hours until you set the time they left.</span>' +
+        left.map(function (x) { var em = V2.employees.emp(v.staff, x.empId); return '<div class="row" style="margin-top:6px"><span><b>' + esc(em ? em.name : x.empId) + '</b> <span class="muted">in ' + when(x.in) + '</span></span><button class="plain" data-act="adm-sub" data-sub="payroll">✎ Fix time</button></div>'; }).join('') + '</div>';
       if (long.length) h += '<div class="card" style="border:2px solid var(--bad);margin-bottom:8px"><b style="color:var(--bad)">⏰ ' + long.length + ' employee' + (long.length > 1 ? 's' : '') + ' clocked in over 24 hours</b> <span class="muted">— likely a forgotten clock-out. Hours are never auto-capped: clock them out now, or set the real time on Payroll.</span>' +
         long.map(function (x) { var em = V2.employees.emp(v.staff, x.empId); return '<div class="row" style="margin-top:6px"><span><b>' + esc(em ? em.name : x.empId) + '</b> <span class="muted">in ' + when(x.in) + ' · ' + ((Date.now() - x.in) / 3600000).toFixed(1) + 'h and counting</span></span><button class="plain" data-act="adm-sub" data-sub="payroll">✎ Fix time</button><button class="danger" data-act="adm-longout" data-id="' + esc(x.empId) + '">Clock out now</button></div>'; }).join('') + '</div>';
       h += ownerQueue(v, { void: true, refund: true, discount: true });
@@ -6021,12 +6156,12 @@
       inUse = ids.filter(function (id) { return !names[id] && !/^scriptdesk/.test(id) && d.stations[id].enrolled; }), gone = ids.filter(function (id) { return !names[id] && !/^scriptdesk/.test(id) && !d.stations[id].enrolled; });
     var head = '<div class="pk-scroll"><table><thead><tr><th>Tablet</th><th>Status</th><th>Last checked in</th><th>App build</th><th class="num">Behind</th><th class="num">Records made</th></tr></thead><tbody>', foot = '</tbody></table></div>';
     var devRow = function (id) { var x = d.stations[id], live = x.lastPull && Date.now() - x.lastPull < 15 * 60000;
-      return '<tr' + (id === S.id ? ' style="font-weight:700"' : '') + '><td>' + esc(id) + (id === S.id ? ' <span class="pill">this tablet</span>' : '') + (names[id] ? '<br><span class="muted" style="font-weight:400">' + esc(names[id]) + '</span>' : '') + devScope(x) + '</td><td>' + (x.enrolled ? (x.refusing ? '<span class="warn">refusing its records</span>' : '<span class="good">enrolled</span>') : '<span class="muted">revoked</span>') + (x.stranded ? '<br><span class="bad">a replaced tablet still holds ' + x.stranded + (x.strandedMore ? '+' : '') + ' unsent record(s) — give it a reconnect code</span>' : '') + (x.rescueUntil ? '<br><span class="warn">🛟 handing in until ' + esc(when(x.rescueUntil)) + '</span>' : '') + '</td><td>' + (live ? '<span class="good">🟢 ' + ago(x.lastPull) + '</span>' : ago(x.lastPull)) + '</td><td>' + devBuild(x) + '</td><td class="num">' + (x.behind || 0) + '</td><td class="num">' + (x.facts || 0) + '</td></tr>'; };
+      return '<tr' + (id === S.id ? ' style="font-weight:700"' : '') + '><td>' + esc(id) + (id === S.id ? ' <span class="pill">this tablet</span>' : '') + (names[id] ? '<br><span class="muted" style="font-weight:400">' + esc(names[id]) + '</span>' : '') + devScope(x) + '</td><td>' + (x.enrolled ? (x.refusing ? '<span class="warn">refusing its records</span>' : '<span class="good">enrolled</span>') : '<span class="muted">revoked</span>') + (x.stranded ? '<br><span class="bad">a replaced tablet still holds ' + x.stranded + (x.strandedMore ? '+' : '') + ' unsent record(s) — give it a reconnect code</span>' : '') + (x.rescueUntil ? '<br><span class="warn">🛟 handing in until ' + esc(when(x.rescueUntil)) + '</span>' : '') + '</td><td>' + (live ? '<span class="good">🟢 ' + ago(x.lastPull) + '</span>' : ago(x.lastPull)) + '</td><td>' + devBuild(x) + '</td><td class="num">' + (x.behind || 0) + '</td><td class="num">' + (x.facts || 0) + (x.enrolled && id !== S.id && !names[id] ? '<br><button class="plain" style="font-weight:400" data-act="adm-cutoff" data-id="' + esc(id) + '">🚫 Cut it off</button>' : '') + '</td></tr>'; };
     h = h.replace('📱 Tablets the hub knows', '📱 Tablets and phones') + devStale() + (inUse.length ? head + inUse.map(devRow).join('') + foot : '<p class="muted">No tablet is enrolled.</p>');
     var cl = claude.length ? '<tr class="muted"><td>🤖 Claude\'s desk<br><span style="font-weight:400">' + claude.length + ' one-job desk' + (claude.length === 1 ? '' : 's') + ' — each enrolled for one fix and retired straight after</span></td><td>' + (claude.some(function (id) { return d.stations[id].enrolled; }) ? '<span class="warn">one still enrolled</span>' : '<span class="muted">retired</span>') + '</td><td>' + ago(Math.max.apply(null, claude.map(function (id) { return d.stations[id].lastPull || 0; }))) + '</td><td></td><td></td><td class="num">' + claude.reduce(function (t, id) { return t + (d.stations[id].facts || 0); }, 0) + '</td></tr>' : '';
     h += (own.length ? '<details style="margin-top:8px"><summary class="muted">The hub\'s own · ' + own.length + '</summary>' + head + own.map(devRow).join('') + foot + '</details>' : '') +
       (gone.length || claude.length ? '<details style="margin-top:4px"><summary class="muted">Retired · ' + (gone.length + claude.length) + '</summary>' + head + gone.map(devRow).join('') + cl + foot + '</details>' : '');
-    return h + '<p class="muted">A new tablet is enrolled, and one is retired, with the operator key on the hub — never from a tablet.</p><div class="row"><button class="plain" onclick="errReport()">🩹 Errors reported by the tablets</button><button class="plain" onclick="forceReloadAll()">🔄 Ask every station to update now</button><button class="go" onclick="setupMakeCode()">📱 Set up a phone</button></div></div>' + admCardHolds(v) + admHubAlerts(d); }
+    return h + '<p class="muted">A new tablet or phone: 📱 Set up a phone. One that was lost, stolen or sold: 🚫 Cut it off beside its name.</p><div class="row"><button class="plain" onclick="errReport()">🩹 Errors reported by the tablets</button><button class="plain" onclick="forceReloadAll()">🔄 Ask every station to update now</button>' + (d.owner && d.owner.canRestart ? '<button class="plain" onclick="hubRestartAsk()">🔄 Restart the hub</button>' : '') + '<button class="plain" onclick="ownerGuide()">📖 Owner\'s guide</button><button class="go" onclick="setupMakeCode()">📱 Set up a phone</button></div></div>' + admCardHolds(v) + admHubAlerts(d); }
   /* @credit @render — Home's line for suggested store credit waiting on the owner */
   function creditProposalFlag(v, seen) { var o = creditProposalsOpen(v); if (!o.length) return ''; var t = o.reduce(function (s, x) { return s + x.cents; }, 0);
     var who = null; try { who = homeWho(v); } catch (x0) {} var own = !!(who && who.role === 'owner'), cn = function (id) { var c = (v.customers || []).filter(function (y) { return y.id === id; })[0]; return c ? admCustName(c) : id; };
@@ -6044,13 +6179,46 @@
     return '<div class="panel" role="button" tabindex="0" onclick="supportModal()" style="border:2px solid #1f5fa8;background:#e8f0fb;margin-bottom:10px;cursor:pointer"><b style="color:#174a85">🆘 ' + n + ' support ticket' + (n === 1 ? '' : 's') + ' open' + (old > 0 ? ' — the oldest ' + old + ' day' + (old === 1 ? '' : 's') : '') + '</b> <span class="muted">— tap to read ' + (n === 1 ? 'it' : 'them') + ' and mark ' + (n === 1 ? 'it' : 'them') + ' fixed (the 🆘 Support button)</span></div>'; }
   /* @hub @error @render */
   function hubAlertFlag() { if (!S || !S.accessToken) return ''; try { loadHubStatus(false); } catch (e) {} var d = hubStat.data, n = d && d.alerts ? Number(d.alerts.open) || 0 : 0;
-    return n > 0 ? '<div class="panel" style="border:2px solid #b3261e;background:#fdecea;margin-bottom:10px"><b style="color:#8c1d18">⚠ The hub has ' + n + ' alert' + (n === 1 ? '' : 's') + ' for the owner</b> <span class="muted">— Admin → Devices lists ' + (n === 1 ? 'it' : 'them') + '</span></div>' : ''; }
+    return stoppedFlag(d) + (n > 0 ? '<div class="panel" style="border:2px solid #b3261e;background:#fdecea;margin-bottom:10px"><b style="color:#8c1d18">⚠ The hub has ' + n + ' alert' + (n === 1 ? '' : 's') + ' for the owner</b> <span class="muted">— Admin → Devices lists ' + (n === 1 ? 'it' : 'them') + ', with what to do</span></div>' : ''); }
+  /* @hub @owner @permission */
+  function ownerDoor(q, url, body, done) {
+    pinAsk(Object.assign({}, q, { go: function (emp) { grantNow(emp.id).then(function (g) {
+      fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({}, body, { token: S.accessToken, grant: g })) }).then(function (r) { return r.json(); })
+        .then(function (j) { if (j && j.ok) done(j); else toast('Not done: ' + ((j && (j.refused || j.error)) || 'the hub did not answer'), true); }, function () { toast('Not done: the hub could not be reached', true); }); }); } }));
+  }
+  /* @hub @startup @screen */
+  function hubComesBack(said) { toast(said); hubStat.data = null; hubStat.at = Date.now(); [12000, 20000, 35000].forEach(function (ms) { setTimeout(function () { if (!hubStat.data) loadHubStatus(true); }, ms); }); if (tab === 'admin' || tab === 'home') render(); }
+  /* @hub @owner @screen — Admin → Devices → 🔄 Restart the hub */
+  window.hubRestartAsk = function () { ownerDoor({ title: '🔄 Restart the hub', sub: 'It is away for about 15 seconds. Every tablet carries on and catches up by itself. Best after closing time.', ok: 'Restart it', need: 'admin', gate: 'restart the hub' }, '/v2/owner/restart', {}, function () { hubComesBack('🔄 The hub is restarting — about 15 seconds'); }); };
+  /* @hub @station @owner @screen — Admin → Devices → 🚫 Cut it off */
+  function cutOffAsk(id) { ownerDoor({ title: '🚫 Cut off ' + id, sub: 'It can send and read nothing from this moment. Work on it that has not reached the hub stays on it. To use it again, set it up with a code.', ok: 'Cut it off', need: 'admin', gate: 'cut off a tablet' }, '/v2/owner/cut-off', { station: id }, function (j) { toast(j.already ? 'It was cut off already' : '🚫 ' + id + ' is cut off'); loadHubStatus(true); }); }
+  var STOPS = { texting: ['📲 Texts', 'No text goes out, and none that was due meanwhile is sent later.'], email: ['✉️ E-mail', 'No statement, receipt or alarm is e-mailed.'], cards: ['💳 Card charges', 'No card is charged: not on the reader, not a saved one, not a pay link. Cash and checks work.'], automation: ['⏰ The automatic work', 'No reminder, no billing day, no monthly card charge, no sales tax report.'], forms: ['🌐 The website forms', 'No pickup request, review or ticket look-up comes in from the website. Those pages do not work meanwhile.'] };
+  /* @switch @owner @screen — Admin → Integrations → ⏸ Stop or ▶ Turn back on, one of the five */
+  function switchAsk(k, stop) { var s = STOPS[k]; if (!s) return;
+    ownerDoor({ title: (stop ? '⏸ Stop: ' : '▶ Turn back on: ') + s[0], sub: (stop ? s[1] + ' ' : '') + 'The hub restarts to do it, about 15 seconds.', ok: stop ? 'Stop it' : 'Turn it on', ownerOnly: true, ownerMsg: 'Only the owner stops or starts this', gate: 'stop or start a switch' }, '/v2/owner/switch', { name: k, stop: stop }, function () { hubComesBack(stop ? '⏸ Stopped — the hub is back in about 15 seconds' : '▶ On again — the hub is back in about 15 seconds'); }); }
+  /* @switch @owner @render — the button beside one switch on Integrations */
+  function switchBtn(d, k, on) { var st = d && d.owner && d.owner.stopped; if (!st || !d.owner.canRestart) return '';
+    if (st[k] || (st.unreadable && !on)) return ' <button class="go" data-act="adm-switch" data-id="' + k + '" data-on="1">▶ Turn back on</button>' + (st[k] && st[k].by ? '<br><span class="warn">stopped by ' + esc(st[k].by) + ', ' + esc(ago(st[k].at)) + '</span>' : '');
+    return on ? ' <button class="plain" data-act="adm-switch" data-id="' + k + '" data-on="">⏸ Stop</button>' : ''; }
+  /* @switch @owner @render — Home's red line while the owner has something stopped, on every tablet */
+  function stoppedFlag(d) { var st = d && d.owner && d.owner.stopped; if (!st) return ''; var k = Object.keys(STOPS).filter(function (x) { return st[x]; }); if (!k.length && !st.unreadable) return '';
+    return '<div class="panel" style="border:2px solid #b3261e;background:#fdecea;margin-bottom:10px"><b style="color:#8c1d18">⏸ Stopped by the owner: ' + (k.length ? k.map(function (x) { return STOPS[x][0]; }).join(' · ') : 'texts, e-mail, cards and the automatic work') + '</b> <span class="muted">— Admin → Integrations turns ' + (k.length === 1 ? 'it' : 'them') + ' on again</span></div>'; }
+  /* @docs @owner @screen */
+  window.ownerGuide = function (id) { window.__v1modal('<h2>📖 Owner\'s guide</h2><p class="muted">What to do when something goes wrong. Every alarm names its page. Print it once and keep it by the register: when the hub is down you may not be able to open it.</p>' + V2.ownerguide.html(esc, id) + '<div class="row" style="margin-top:10px"><button class="go" onclick="ownerGuidePrint()">🖨 Print it</button><button class="plain" onclick="closeModal()">Close</button></div>'); };
+  /* @docs @owner @print — the whole guide on paper */
+  window.ownerGuidePrint = function () { printDoc(V2.shop.NAME + ' — owner\'s guide', '<h1>' + esc(V2.shop.NAME) + ' — owner\'s guide</h1>' + V2.ownerguide.PAGES.map(function (p) { return '<h3 style="margin:14px 0 2px">' + esc(p.title) + '</h3>' + V2.ownerguide.stepsHtml(p, esc); }).join('')); };
+  /* @docs @error @render — under an open alarm */
+  function alertHelp(r) { var p = V2.ownerguide.pageFor(r.kind); return '<details style="margin-top:4px"><summary style="cursor:pointer;color:#174a85">📖 What to do</summary>' + (r.kind === 'books-off' ? '<button class="plain" onclick="booksApartShow()">🧮 Show which customers</button>' : '') + V2.ownerguide.stepsHtml(p, esc) + '</details>'; }
+  /* @money @ar @owner @screen */
+  window.booksApartShow = function () { var v = views(), e = admEmp(v); if (!e || !admCan(v, 'reports')) { toast('🔒 Needs the reports right', true); return; } var all = viewsAll(), a = V2.booksapart.apartAll(all.money, v.customers).apart, nm = {}; v.customers.forEach(function (c) { nm[c.id] = c; });
+    window.__v1modal('<h2>🧮 Books that do not add up</h2>' + (a.length ? '<p class="muted">The first number is what they owe, from every charge and payment. The second is what their statement, pay link and monthly card charge would say. Until the two agree, go by the first: do not send this customer a statement or charge their card from the second.</p><table><thead><tr><th>Customer</th><th class="num">They owe</th><th class="num">Statement says</th><th class="num">Apart</th></tr></thead><tbody>' +
+      a.map(function (x) { return '<tr><td>' + esc(nm[x.custId] ? admCustName(nm[x.custId]) : x.custId) + '</td><td class="num">' + money(x.balance) + '</td><td class="num">' + money(x.book) + '</td><td class="num">' + money(x.delta) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="good">✓ Every account adds up right now.</p>') + '<div class="row" style="margin-top:10px"><button class="plain" onclick="closeModal()">Close</button></div>'); };
   /* @hub @error @admin @render */
   function admHubAlerts(d) {
     var al = (d && d.alerts) || { open: 0, list: [] }, rows = al.list || [], pb = pageBuild(), hb = (d && d.build) || '';
     var h = '<div class="card"><h2 style="margin:0 0 6px">⚠ Hub alerts' + (al.open ? ' <span class="pill">' + al.open + ' open</span> <button class="plain" data-act="adm-alert-allseen" title="Owners: every open alert marked seen under your name; each stays listed, and one told again opens again">✓ Mark all seen</button>' : '') + '</h2><p class="muted">The hub runs build ' + esc(hb || '—') + ' · this page is build ' + esc(pb || '—') + (hb && pb && hb !== pb ? ' — <b class="warn">reload this page to take the new one</b>' : '') + '</p>';
     if (!rows.length) return h + '<p class="muted">None — the hub has raised no alert.</p></div>';
-    var row = function (r) { return '<tr' + (r.seen ? ' class="muted"' : '') + '><td>' + esc(ago(r.last)) + '</td><td><b>' + esc(r.kind) + '</b> — ' + esc(r.note) + (r.seen ? '<br><span class="muted">seen by ' + esc(r.seen.by) + ', ' + esc(ago(r.seen.at)) + '</span>' : '') + '</td><td class="num">' + (Number(r.count) || 1) + '</td><td>' + (r.seen ? '' : '<button class="plain" data-act="adm-alert-seen" data-key="' + esc(r.key) + '">✓ Seen</button>') + '</td></tr>'; };
+    var row = function (r) { return '<tr' + (r.seen ? ' class="muted"' : '') + '><td>' + esc(ago(r.last)) + '</td><td><b>' + esc(r.kind) + '</b> — ' + esc(r.note) + (r.seen ? '<br><span class="muted">seen by ' + esc(r.seen.by) + ', ' + esc(ago(r.seen.at)) + '</span>' : alertHelp(r)) + '</td><td class="num">' + (Number(r.count) || 1) + '</td><td>' + (r.seen ? '' : '<button class="plain" data-act="adm-alert-seen" data-key="' + esc(r.key) + '">✓ Seen</button>') + '</td></tr>'; };
     var open = rows.filter(function (r) { return !r.seen; }), seen = rows.filter(function (r) { return r.seen; }), head = '<div class="pk-scroll"><table><thead><tr><th>Last</th><th>What</th><th class="num">Times</th><th></th></tr></thead><tbody>';
     return h + (open.length ? '<p style="margin:4px 0"><b>Open — these keep the red flag on Home</b></p>' + head + open.map(row).join('') + '</tbody></table></div>' : '<p class="good" style="margin:4px 0">✓ Nothing open — the flag on Home is gone.</p>') +
       (seen.length ? '<details style="margin-top:10px"><summary class="muted">Already seen (' + seen.length + ') — kept for the record; one that happens again opens again</summary>' + head + seen.map(row).join('') + '</tbody></table></div></details>' : '') + '</div>';
@@ -6160,13 +6328,13 @@
   /* @admin @settings @owner — Admin → Integrations, owners only and read-only */
   function admInteg(v) { loadHubStatus(false); var d = hubStat.data, e = admEmp(v);
     if (!e || e.role !== 'owner') return '<div class="card"><p>🔒 Owners only.</p></div>';
-    var h = '<div class="card"><div class="row between"><h2 style="margin:0">🔐 Integrations</h2><button class="plain" data-act="adm-status">↻ Refresh</button></div><p class="muted">The secret keys (CardPointe, Twilio, e-mail) live on the hub in its own settings file — never on a tablet. This page shows only whether each is there and whether each switch is on. It cannot show or change a key.</p>';
+    var h = '<div class="card"><div class="row between"><h2 style="margin:0">🔐 Integrations</h2><button class="plain" data-act="adm-status">↻ Refresh</button></div><p class="muted">The secret keys (CardPointe, Twilio, e-mail) live on the hub in its own settings file — never on a tablet. This page shows whether each is there. It cannot show or change a key: 📖 <button class="plain" onclick="ownerGuide(\'password\')">how to change one</button></p>';
     if (!d) return h + '<p class="muted">' + (hubStat.err ? 'Could not ask the hub: ' + esc(hubStat.err) : 'Asking the hub…') + '</p></div>';
-    var s = d.switches, row = function (label, on, note) { return '<tr><td>' + label + '</td><td>' + (on ? '<span class="good">ON</span>' : '<span class="muted">off</span>') + '</td><td class="muted">' + note + '</td></tr>'; }, key = function (label, set, note) { return '<tr><td>' + label + '</td><td>' + (set ? '<span class="good">set on the hub</span>' : '<span class="warn">not set</span>') + '</td><td class="muted">' + note + '</td></tr>'; };
-    h += '<div class="pk-scroll"><table><tbody>' + row('📲 Texting (sending)', s.texting, 'ON is normal. Off is the owner\'s kill switch: nothing is texted while it is off.') + key('Twilio keys', s.twilioSet, 'Needed for texting in and out.') + row('📥 Texts coming in', s.inboundTexts, 'Replies, STOP / START — on when the Twilio key is on the hub.') +
+    var s = d.switches, row = function (label, on, note, k) { return '<tr><td>' + label + '</td><td>' + (on ? '<span class="good">ON</span>' : '<span class="muted">off</span>') + (k ? switchBtn(d, k, on) : '') + '</td><td class="muted">' + note + '</td></tr>'; }, key = function (label, set, note) { return '<tr><td>' + label + '</td><td>' + (set ? '<span class="good">set on the hub</span>' : '<span class="warn">not set</span>') + '</td><td class="muted">' + note + '</td></tr>'; };
+    h += '<div class="pk-scroll"><table><tbody>' + row('📲 Texting (sending)', s.texting, 'ON is normal. Nothing is texted while it is off.', 'texting') + key('Twilio keys', s.twilioSet, 'Needed for texting in and out.') + row('📥 Texts coming in', s.inboundTexts, 'Replies, STOP / START — on when the Twilio key is on the hub.') +
       key('🏦 Card funding (the 7 AM check)', s.fundingSet, 'The CardPointe login that reads what was settled and deposited.') + key('📗 QuickBooks (read-only)', s.quickbooksSet, 'The app keys. Connected once by you; Theft Watch\'s books line reads it.') + '<tr><td colspan="3"><button class="plain" data-act="adm-qbcheck">📗 Check QuickBooks</button> <button class="plain" data-act="adm-qbconnect">Connect…</button> <span id="igQbStat" class="muted">' + esc(qbCheck) + '</span></td></tr>' +key('📦 Drop box key', s.dropboxSet, 'The box\'s own key — only when a box is installed.') +
-      row('✉️ E-mail (statements, alarms)', s.email, 'ON is normal. Off is the owner\'s kill switch: nothing is e-mailed while it is off.') + key('Mailbox', s.emailSet, 'Needed for e-mailed statements.') + '<tr><td colspan="3"><button class="plain" data-act="adm-mailcheck">🔌 Check the mail server</button> <span id="igEmailStat" class="muted">' + esc(mailCheck) + '</span></td></tr>' +
-      (V2.owncard.own() ? row('💳 Card charges', true, 'On the shop\'s own card machine (core/shop.js, CARDS): the counter types in what it answered. No reader, saved cards or pay links here.') : row('💳 Card charges', s.cards, 'The reader, cards on file and pay links. ON is normal. Off is the owner\'s kill switch: nothing is charged while it is off.') + key('CardPointe keys', s.cardpointeSet, 'Needed for card charges.')) + row('⏰ Automatic work', s.automation, 'The Tuesday reminder, a YES, the ready-text backstop. ON is normal. Off is the owner\'s kill switch.') + row('🌐 Website forms', s.publicForms, 'Pickup requests, reviews and the tracking page from the website. ON is normal. Off is the owner\'s kill switch.') +
+      row('✉️ E-mail (statements, alarms)', s.email, 'ON is normal. Nothing is e-mailed while it is off: not a statement, not an alarm.', 'email') + key('Mailbox', s.emailSet, 'Needed for e-mailed statements.') + '<tr><td colspan="3"><button class="plain" data-act="adm-mailcheck">🔌 Check the mail server</button> <span id="igEmailStat" class="muted">' + esc(mailCheck) + '</span></td></tr>' +
+      (V2.owncard.own() ? row('💳 Card charges', true, 'On the shop\'s own card machine (core/shop.js, CARDS): the counter types in what it answered. No reader, saved cards or pay links here.') : row('💳 Card charges', s.cards, 'The reader, cards on file and pay links. ON is normal. Nothing is charged while it is off.', 'cards') + key('CardPointe keys', s.cardpointeSet, 'Needed for card charges.')) + row('⏰ Automatic work', s.automation, 'The Tuesday reminder, a YES, the ready-text backstop, the billing day. ON is normal.', 'automation') + row('🌐 Website forms', s.publicForms, 'Pickup requests, reviews and the tracking page from the website. ON is normal. Off is the owner\'s kill switch.', 'forms') +
       row('📅 The hub\'s e-mailed jobs', s.automation && s.email, 'Needs ⏰ and ✉️ both on. The billing-day run: statements e-mailed, last month\'s sales-tax report to the accountant, the tax month stamped filed — once a month. Each evening from 7:30 the ready-text check (never told · call these · stuck bag); each morning from 7:30 the fault digest (a new fault the tablets reported; Sundays the ones still happening); on the 1st and the 25th the month-end rehearsal — these three to you only when there is something to say.') +
       row('🖨 Printing (this tablet)', printOn(), 'Set on Settings.') +
       row('🔢 The shop\'s order numbers (store-mm-dd-yy)', v.pricebook.numbering === 'v1', 'ON is normal: store-mm-dd-yy-NNNN' + (V2.shop.SWITCHED ? ', carried on since the ' + V2.shop.SWITCHED + ' switch. V2-… numbers are only for a flip-back, while the old system takes orders too, so the two never hand out the same number' : '') + '. This tablet mints in band ' + (numBand() || '— (asking the hub)') + '.') + '</tbody></table></div>' +
@@ -6218,6 +6386,7 @@
         '<label>Rack rule<select name="rack">' + ['phone', 'abc', 'manual'].map(function (r) { return opt(r, r, p.rack); }).join('') + '</select></label>' +
         '<label>Pressing station<select name="station">' + ADM_STATIONS.map(function (s) { return opt(s[0], s[1], p.station || ''); }).join('') + '</select></label>' +
         '<label class="wide" style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="askPrice"' + (p.askPrice ? ' checked' : '') + ' style="width:auto"> 📝 Describe &amp; price at Detail — the detailer types this piece\'s price and what it is (the price above is only where it starts)</label>' +
+        '<label class="wide">⚠ Note for the detailer <span class="muted">(Detail shows it on this item — 200 letters at most)</span><input name="warn" maxlength="200" autocomplete="off" value="' + esc(p.warn || '') + '"></label>' +
         '<div class="row wide"><button class="go">Save</button>' + (ed.id ? armBtn('item:' + ed.id, p.retired ? 'Bring it back' : 'Retire it', p.retired ? 'Tap again to bring it back' : 'Tap again — it stops being offered, history keeps it') : '') + '<button type="button" class="plain" data-act="adm-cancel">Cancel</button></div></form></div>';
     }
     var nLive = pb.items.filter(function (x) { return !x.retired; }).length;
@@ -6276,6 +6445,7 @@
         '<label>Press station<select name="press">' + opt('any', 'Any (wet + dry)', u.press || 'any') + opt('wet', 'Wet press only', u.press) + opt('dry', 'Dry press only', u.press) + '</select></label>' +
         '<label>Charge type<select name="basis">' + [['flat', 'Flat $'], ['percent', 'Percent %'], ['stack', 'Stackable $'], ['manual', 'Manual (type each time)']].map(function (o) { return opt(o[0], o[1], u.basis); }).join('') + '</select></label>' +
         '<label>Amount<input name="amount" type="number" step="0.01" value="' + amt + '"></label>' +
+        '<label>Most times on one piece <span class="muted">(stackable only — blank is 4)</span><input name="maxStack" type="number" min="1" max="20" step="1" value="' + (u.maxStack == null ? '' : u.maxStack) + '"></label>' +
         (fee ? '<p class="wide muted" style="margin:4px 0">🔁 Once per garment — it never follows a garment back.</p><input type="hidden" name="hasAuto" value="1"><label class="wide check"><input type="checkbox" name="auto"' + (u.auto ? ' checked' : '') + '> ⚡ Automatic on new tags — it goes on each new garment by itself; tap its chip at Detail to take it off (a tag already on the clothes). Ticking it turns off tags are free.</label>' :
         '<label class="wide check"><input type="checkbox" name="follows"' + (u.follows === 'follows' ? ' checked' : '') + '> Follows the garment (comes back on this tag automatically)</label>') +
         '<label class="wide check"><input type="checkbox" name="creaseOnly"' + (u.creaseOnly ? ' checked' : '') + '> Pants, overalls and jumpsuits only (crease-style garments)</label>' +
@@ -6290,13 +6460,14 @@
   /* @settings @render @admin */
   function admHolidayHtml(pb) {
     var rows = V2.admin.holidayLines(pb), ids = Object.keys(pb.stores || {}).sort(function (a, b) { return Number(a) - Number(b); });
-    return '<div class="wide" style="border-top:1px solid #dde3ea;padding-top:10px"><h3 style="margin:0 0 4px">🗓 Holiday schedule</h3><p class="muted" style="margin:0">Days the shop is closed, and the earliest due date for work dropped off before a holiday. The automatic promise date follows it — Quick, Detail now, Happy Bags and the route. A date typed in a promise box stays as typed (a closed day still moves to the next open day). On a closed day no reminder, ready or route text goes out: they wait for the next open day. The five holidays and the Friday after Thanksgiving are closed without a row here.</p></div>' +
+    return '<div class="wide" style="border-top:1px solid #dde3ea;padding-top:10px"><h3 style="margin:0 0 4px">🗓 Holiday schedule</h3><p class="muted" style="margin:0">Days the shop is closed, and the earliest due date for work dropped off before a holiday. The automatic promise date follows it — Quick, Detail now, Happy Bags and the route. A date typed in a promise box stays as typed (a closed day still moves to the next open day). On a closed day no reminder, ready or route text goes out: they wait for the next open day. The five holidays and the Friday after Thanksgiving are closed without a row here, unless you open one below.</p></div>' +
       (rows.length ? rows.map(function (r) { return '<label class="wide check"><input type="checkbox" name="holRemove" value="' + esc(r.key) + '"> ' + esc(r.text) + ' <span class="muted">— tick to remove</span></label>'; }).join('') : '<p class="wide muted" style="margin:0">Nothing on the schedule yet.</p>') +
+      V2.shopform.openAnywayHtml(pb, isoDay(new Date())) +
       '<div class="wide"><b>Add a closed day</b></div>' +
       '<label>Closed on<input name="holClosedDate" type="date"></label>' +
       '<label>Name<input name="holClosedName" maxlength="60" autocomplete="off" placeholder="e.g. Thanksgiving weekend"></label>' +
       '<div class="wide"><b>Add a due date</b> <span class="muted">— work dropped off at these stores between two days is due no sooner than</span></div>' +
-      '<div class="wide row" style="gap:14px;flex-wrap:wrap">' + ids.map(function (k) { return '<label class="check"><input type="checkbox" name="holDueStores" value="' + esc(k) + '"> ' + esc(pb.stores[k].name || ('Store ' + k)) + '</label>'; }).join('') + '</div>' +
+      '<div class="wide row" style="gap:14px;flex-wrap:wrap">' + ids.filter(function (k) { return !pb.stores[k].retired; }).map(function (k) { return '<label class="check"><input type="checkbox" name="holDueStores" value="' + esc(k) + '"> ' + esc(pb.stores[k].name || ('Store ' + k)) + '</label>'; }).join('') + '</div>' +
       '<label>Dropped off from<input name="holDueFrom" type="date"></label>' +
       '<label>through<input name="holDueTo" type="date"></label>' +
       '<label>Due no sooner than<input name="holDueDate" type="date"></label>' +
@@ -6308,16 +6479,16 @@
     var pb = v.pricebook, ed = adm.edit && adm.edit.kind === 'store' ? adm.edit : null, h = '', ids = Object.keys(pb.stores).sort(function (a, b) { return Number(a) - Number(b); });
     if (ed) {
       var s = ed.id ? pb.stores[ed.id] : { name: '', zip: '', taxRate: 0.095 };
-      h += '<div class="card"><h2>' + (ed.id ? 'Edit store' : 'Add store') + '</h2><form data-form="adm-store" data-id="' + esc(ed.id || '') + '" class="adm-form">' +
+      h += '<div class="card"><h2>' + (ed.id ? 'Edit store' : 'Add store') + (s.retired ? ' <span class="pill voided">closed for good</span>' : '') + '</h2><form data-form="adm-store" data-id="' + esc(ed.id || '') + '" class="adm-form">' +
         '<label class="wide">Name<input name="name" value="' + esc(s.name) + '" placeholder="e.g. Main Street" required></label>' +
         '<label class="wide">Street address <span class="muted">(the plant\'s is the Remit To on every statement)</span><input name="addr" value="' + esc(s.addr || '') + '" placeholder="e.g. 100 Main St"></label>' +
         '<label>ZIP<input name="zip" value="' + esc(s.zip || '') + '"></label>' +
-        '<label>Sales tax %<input name="tax" type="number" step="0.01" value="' + (Math.round(s.taxRate * 1e6) / 1e4) + '"></label>' +
-        '<div class="row wide"><button class="go">Save</button><button type="button" class="plain" data-act="adm-cancel">Cancel</button></div></form>' +
+        '<label>Sales tax %<input name="tax" type="number" step="0.01" value="' + (Math.round(s.taxRate * 1e6) / 1e4) + '"></label>' + V2.shopform.storeHtml(ed.id ? s : null, ids.map(function (k) { return pb.stores[k]; })) +
+        '<div class="row wide"><button class="go">Save the store</button><button type="button" class="plain" data-act="adm-cancel">Cancel</button>' + (ed.id ? armBtn('store:' + ed.id, s.retired ? 'Bring this store back' : 'Close this store for good', s.retired ? 'Tap again to bring it back' : 'Tap again — no new work is taken there') : '') + '</div>' + (ed.id ? V2.shopform.closeWords(s) : '') + '</form>' +
         '<p class="muted">The printer paper (its width, copies and footer) is set on Admin → Printing.</p></div>';
     }
     h += '<div class="card"><div class="row between"><h2 style="margin:0">Stores and sales tax</h2><button class="go" data-act="adm-new" data-kind="store">Add store</button></div><table><tbody>' +
-      ids.map(function (k) { var s = pb.stores[k]; return '<tr class="clickable" data-act="adm-edit" data-kind="store" data-id="' + esc(k) + '"><td>' + esc(s.name) + (s.parentStore != null && pb.stores[s.parentStore] ? ' <span class="muted">· prints at ' + esc(pb.stores[s.parentStore].name) + '</span>' : '') + '</td><td class="num">' + pct(s.taxRate) + '</td><td class="muted">' + esc(s.zip || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      ids.map(function (k) { var s = pb.stores[k]; return '<tr class="clickable" data-act="adm-edit" data-kind="store" data-id="' + esc(k) + '"><td>' + esc(s.name) + (s.retired ? ' <span class="pill voided">closed for good</span>' : '') + (s.parentStore != null && pb.stores[s.parentStore] ? ' <span class="muted">· prints at ' + esc(pb.stores[s.parentStore].name) + '</span>' : '') + '</td><td class="num">' + pct(s.taxRate) + '</td><td class="muted">' + esc(s.zip || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     h += '<div class="card"><h2>Shop rules</h2><form data-form="adm-rules" class="adm-form">' +
       '<label>Garments per bag<input name="splitSize" type="number" value="' + (pb.splitSize || 5) + '"></label>' +
       '<label>Wash &amp; fold $ per pound<input name="washFold" type="number" step="0.01" value="' + ((pb.washFoldCents || 0) / 100) + '"></label>' +
@@ -6327,15 +6498,15 @@
       '<label>Statement day (1-28)<input name="billingDay" type="number" min="1" max="28" value="' + (pb.billingDay || 1) + '"></label>' +
       '<label>📧 Sales-tax report goes to<input name="taxEmail" type="email" autocomplete="off" value="' + esc(pb.taxEmail || '') + '" placeholder="' + esc(pb.accountantEmail ? 'blank = ' + pb.accountantEmail : 'the accountant who files sales tax') + '"></label>' +
       '<label>🎒 The day\'s bags close at<input name="autoCloseTime" type="time" value="' + esc((pb.autoClose || {}).time || '21:00') + '"></label>' +
-      '<label>Reminder days<input name="reminderDays" value="' + esc((pb.reminderDays || []).join(', ')) + '" placeholder="e.g. 14, 30"></label>' +
-      '<label>Storage-fee days<input name="storageDays" value="' + esc((pb.storageDays || []).join(', ')) + '" placeholder="e.g. 60, 90"></label>' +
+      '<label>Reminder days<input name="reminderDays" value="' + esc((pb.reminderDays || []).join(', ')) + '" placeholder="blank = 7, 14, 28, 60, 90"></label>' +
+      '<label>Storage-fee days<input name="storageDays" value="' + esc((pb.storageDays || []).join(', ')) + '" placeholder="blank = 60, 90"></label>' +
       '<label>Storage fee %<input name="storagePct" type="number" value="' + (pb.storagePct == null ? 10 : pb.storagePct) + '"></label>' +
       '<label>W&amp;F one-load flat $<input name="washFoldLoad" type="number" step="0.5" value="' + (pb.washFoldLoadCents == null ? 30 : pb.washFoldLoadCents / 100) + '"></label>' +
-      '<label>Rush days<input name="rushDays" type="number" value="' + (pb.rushDays == null ? 1 : pb.rushDays) + '"></label>' +
       '<label>Free spotting seconds<input name="stainSeconds" type="number" value="' + (pb.stainSeconds == null ? 60 : pb.stainSeconds) + '"></label>' +
+      V2.shopform.rulesHtml(pb) +
       admHolidayHtml(pb) +
       '<div class="row wide"><button class="go">Save the rules</button></div></form></div>' +
-      '<div class="card"><h2>Preference lists <span class="muted" style="font-size:13px;font-weight:400">(comma-separated — the customer form offers these)</span></h2><form data-form="adm-lists" class="adm-form">' + ['starch', 'pants', 'spotting'].map(function (k) { return '<label class="wide">' + k.charAt(0).toUpperCase() + k.slice(1) + ' options<input name="' + k + '" value="' + esc(((pb.prefLists && pb.prefLists[k]) || V2.prefs[k.toUpperCase()] || []).join(', ')) + '"></label>'; }).join('') +
+      '<div class="card"><h2>Preference lists <span class="muted" style="font-size:13px;font-weight:400">(comma-separated — the customer form offers these; an emptied box goes back to the standard list)</span></h2><form data-form="adm-lists" class="adm-form">' + ['starch', 'pants', 'spotting'].map(function (k) { return '<label class="wide">' + k.charAt(0).toUpperCase() + k.slice(1) + ' options<input name="' + k + '" value="' + esc(((pb.prefLists && pb.prefLists[k]) || V2.prefs[k.toUpperCase()] || []).join(', ')) + '"></label>'; }).join('') +
       deListFields(pb) + '<div class="row wide"><button class="go">Save lists</button></div></form></div>' +
       ssAdminHtml(v) +
       (admEmp(v) && admEmp(v).role === 'owner' ? '<div class="card"><h2>💾 Export my data <span class="muted" style="font-size:13px;font-weight:400">(own it, move it)</span></h2><p class="muted">Files land in this device\'s Downloads. The full backup is every record the system holds, in one restorable file; the spreadsheets open in Excel, in the columns the shop\'s exports have always had. Each export is written on the activity log.</p><div class="row" style="flex-wrap:wrap"><button class="go" data-act="adm-export" data-kind="facts">⬇ Full backup (everything)</button>' + ['customers', 'orders', 'items', 'payments', 'ledger'].map(function (k) { return '<button class="plain" data-act="adm-export" data-kind="' + k + '">⬇ ' + ({ customers: 'Customers', orders: 'Orders', items: 'Order items', payments: 'Payments', ledger: 'A/R ledger' })[k] + '</button>'; }).join('') + '</div></div>' : '<div class="card"><p class="muted">🔒 Exports are owner-only.</p></div>');
@@ -6349,7 +6520,7 @@
     save: function (p) { if (rec('pricebook.settings.set', 'settings', p, me ? me.id : null)) syncNow(); } }); }
   /* @settings @render */
   function ssAdminHtml(v) { var k = ssKit(v);
-    return '<div class="card v1rep">' + k.supportLinkHTML() + '</div><div class="card v1rep">' + k.smsSettingsHTML() + '<p class="muted" style="margin-top:8px">Texting itself is the hub\'s switch (Admin → Integrations): while the owner has it off, nothing is sent, whatever is ticked here. Uncollected reminders and late texts are also held off in the shop\'s code (SMS_AUTONAG_OFF) — a tick here is kept for when that is turned back on.</p></div>' +
+    return '<div class="card v1rep">' + k.supportLinkHTML() + '</div><div class="card v1rep">' + k.smsSettingsHTML() + '<p class="muted" style="margin-top:8px">Texting itself is the hub\'s switch (Admin → Integrations): while the owner has it off, nothing is sent, whatever is ticked here. Uncollected reminders go out by themselves once a day, on the "Reminder days" above. With that box unticked no reminder goes out, but the storage fee is still added on its own days. To stop the fee, put 0 in "Storage fee %".</p></div>' + V2.textwords.formHtml(v.pricebook, !!(adm.edit && adm.edit.kind === 'textwords'))   +
       '<div class="card v1rep"><h3 style="margin-top:0">💳 Card fee</h3>' + k.cardFeeHTML() + '</div>'; }
   ['saveSmsSettings', 'smsTest', 'saveCardSettings', 'setSupportUrl'].forEach(function (fn) { window[fn] = function () { var k = ssKit(views()); return k[fn].apply(null, arguments); }; });
   /* @refund @admin @report */
@@ -6371,7 +6542,12 @@
   /* @admin @screen @payroll @employee */
   function admPayStaff(v) {
     var st = admCan(v, 'employees');
-    return (st ? admStaffForm(v) : '') + (admCan(v, 'payroll') ? admFixQueue(v) : '') + (admCan(v, 'reports') ? admPayroll(v) : '') + (st ? admStaffList(v) : '');
+    return (st ? admStaffForm(v) : '') + (admCan(v, 'payroll') ? admFixQueue(v) : '') + (admCan(v, 'reports') ? admPayroll(v) : '') + admPayMore(v)   + (st ? admStaffList(v) : '');
+  }
+  /* @admin @payroll @employee @render */
+  function admPayMore(v) {
+    return (admIsOwner(v) ? V2.paydesk.rulesCard((v.pricebook && v.pricebook.payRules) || null, !!(adm.edit && adm.edit.kind === 'payrules'), isoDay(new Date())) + V2.paydesk.yearCard(v.pricebook, !!(adm.edit && adm.edit.kind === 'payyear'), isoDay(new Date()))   : '') +
+      (admCan(v, 'employees') ? V2.paydesk.offCard(logFold('timeoff').list, { nameOf: function (id) { return empName(v, id); } }) : '');
   }
   /* @payroll @timeclock */
   function shiftById(v, sid) { var pf = logFold('punches'), x = V2.payroll.v1Timeclock(pf, v.clock).filter(function (e) { return e.id === sid; })[0]; if (!x) return null; x.v1 = pf.rowById.has(x.id); return x; }
@@ -6381,15 +6557,17 @@
   }
   /* @payroll @timeclock @permission */
   function admFixDecide(v, id, fxOk) {
+    var o = arguments[3] || {};
     var fx = logFold('timefix').byId.get(id); if (!fx || fx.status !== 'pending') { render(); return; }
     if (!admCan(v, 'payroll')) { toast('🔒 Deciding a time fix needs someone allowed payroll', true); return; }
     var fxs = fx.shiftId ? shiftById(v, fx.shiftId) : null;
     if (fxOk && fx.shiftId && (!fxs || fxs.voided)) { toast('That shift is no longer on file — deny the ask, or set the time by hand under Time entries', true); return; }
+    var moved = !!o.in && (o.in !== fx.in || o.out !== fx.out), note = (moved ? 'saved as ' + V2.myhours.shiftLine(o.in, o.out) : '') + (o.note ? (moved ? ' — ' : '') + o.note : ''); if (moved) fx = Object.assign({}, fx, { in: o.in, out: o.out });
     if (fxOk) { var fxBad = V2.payroll.clockEditCheck(fx.in, fx.out, Date.now()); if (fxBad) { toast(fxBad, true); return; } }
-    pinAsk({ title: (fxOk ? 'Approve the time fix — ' : 'Deny the time fix — ') + empName(v, fx.empId), sub: fxOk ? (fxs ? V2.payroll.shiftWords(fxs.in, fxs.out) + '  ⇒  ' : 'Add ') + V2.payroll.shiftWords(fx.in, fx.out) : 'Their time stays as it is. They see it was denied in the Employee Hub.',
+    pinAsk({ title: (fxOk ? 'Approve the time fix — ' : 'Deny the time fix — ') + empName(v, fx.empId), sub: fxOk ? (fxs ? V2.payroll.shiftWords(fxs.in, fxs.out) + '  ⇒  ' : 'Add ') + V2.payroll.shiftWords(fx.in, fx.out) + (o.note ? '. They see: ' + o.note : '') : 'Their time stays as it is. They see it was denied in the Employee Hub' + (note ? ': ' + note : '.'),
       ok: fxOk ? 'Approve and fix it' : 'Deny it', need: 'payroll', gate: 'time fix', go: function (pe) {
         if (fxOk && !ppWrite(fxs ? 'edit' : 'add', fx.empId, fxs, fx.in, fx.out, pe)) return;
-        if (rec('timefix.decided', fx.id, { id: fx.id, status: fxOk ? 'approved' : 'denied', by: String(pe.name || '—').slice(0, 80) }, pe.id)) { if (!fxOk) toast('Denied — their time stays as it is'); render(); syncNow(); } } });
+        if (rec('timefix.decided', fx.id, Object.assign({ id: fx.id, status: fxOk ? 'approved' : 'denied', by: String(pe.name || '—').slice(0, 80) }, note ? { note: note.slice(0, 300) } : {}), pe.id)) { if (o.in) window.closeModal(); if (!fxOk) toast('Denied — their time stays as it is'); render(); syncNow(); } } });
   }
   /* @employee @admin @render — the Add / Edit employee form, when one is open */
   function admStaffForm(v) {
@@ -6400,10 +6578,11 @@
         '<label class="wide">Name<input name="name" value="' + esc(e.name) + '" placeholder="Full name" required></label>' +
         '<label>Role<select name="role">' + opt('staff', 'Staff — counter only', e.role) + opt('manager', 'Manager — + drawer, voids, discounts, reports', e.role) + opt('owner', 'Owner — full access', e.role) + '</select></label>' +
         '<label>' + (ed.id ? 'New PIN (blank keeps their PIN)' : 'PIN (4+ digits, used to sign in)') + '<input name="pin" type="password" inputmode="numeric" autocomplete="new-password"' + (ed.id ? '' : ' required') + '></label>' +
-        '<label>Hourly pay rate ($) <span class="muted">for payroll</span><input name="rate" type="number" min="0" max="1000" step="0.01" value="' + (e.rate ? e.rate : '') + '" placeholder="e.g. 15.50"></label>' +
+        '<label>Hourly pay rate ($) <span class="muted">for payroll</span><input name="rate" type="number" min="0" max="1000" step="0.01" value="' + (e.rate ? e.rate : '') + '" placeholder="e.g. 15.50"></label>' + V2.paydesk.rateBox(e, isoDay(new Date()))   +
         '<label>Department / store<input name="dept" value="' + esc(e.dept || '') + '" placeholder="' + esc(V2.stores.counterNames(' / ')) + ' / Both"></label>' +
-        '<label>Annual vacation hours <span class="muted">resets 1/1' + (V2.shop.VACATION_PAID_OUT ? '; left on 12/16 is paid as overtime' : '') + '</span><input name="vacAnnual" type="number" min="0" step="any" value="' + (e.vacAnnual ? e.vacAnnual : '') + '" placeholder="e.g. 40"></label>' +
+        '<label>Annual vacation hours <span class="muted">resets 1/1' + (V2.payroll.vacPaidIn(v.pricebook && v.pricebook.vacPaid, new Date().getFullYear()) ? '; left on 12/16 is paid as overtime' : '') + '</span><input name="vacAnnual" type="number" min="0" step="any" value="' + (e.vacAnnual ? e.vacAnnual : '') + '" placeholder="e.g. 40"></label>' +
         '<label>Language / Idioma<select name="lang">' + opt('', 'English', e.lang || '') + opt('es', 'Español', e.lang || '') + '</select></label>' + admMainStorePick(v, e) +
+        '<label class="wide check"><input type="checkbox" name="printSlip"' + (e.printSlip ? ' checked' : '') + '> Print their time slip every time they clock out</label>' +
         (ed.id ? '<label class="wide check"><input type="checkbox" name="active"' + (e.active !== false ? ' checked' : '') + '> Active — allowed to sign in (unticked, their PIN stops working; they stay on file)</label>' : '') +
         '<div class="wide"><div class="group">Just for this person <span class="muted">(Default = use the role)</span></div><div class="adm-perms">' +
         abil.map(function (a) { var cur = e.perms && e.perms[a[0]] === true ? 'allow' : e.perms && e.perms[a[0]] === false ? 'block' : ''; return '<label>' + esc(a[1]) + '<select name="perm_' + a[0] + '">' + opt('', 'Default', cur) + opt('allow', '✓ Allow', cur) + opt('block', '✕ Block', cur) + '</select></label>'; }).join('') + '</div></div>' +
@@ -6426,7 +6605,7 @@
     h += '<div class="card"><div class="row between"><h2 style="margin:0">Staff · ' + list.filter(function (x) { return x.active !== false; }).length + ' active</h2><button class="go" data-act="adm-new" data-kind="emp">Add employee</button></div><table><tbody>' +
       list.map(function (x) { var n = Object.keys(x.perms || {}).length; return '<tr class="clickable" data-act="adm-edit" data-kind="emp" data-id="' + esc(x.id) + '"><td' + (x.active === false ? ' class="muted"' : '') + '>' + esc(x.name) + '</td><td>' + roleLabel(x) + '</td><td class="muted">' + (x.active === false ? 'disabled' : V2.staff.hasPin(x) ? 'PIN set' : '<span class="warn">no PIN</span>') + (n ? ' · ' + n + ' personal ' + (n === 1 ? 'setting' : 'settings') : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
     h += '<div class="card"><h2>Role permissions</h2><p class="muted">What every Manager and every Staff member can do. The owner always has full access; one person can be set apart under their edit screen.</p>' +
-      ['manager', 'staff'].map(function (role) { var have = V2.staff.rolePerms(sf.rolePerms, role); return '<div class="group">' + role.charAt(0).toUpperCase() + role.slice(1) + '</div><div class="chips">' + abil.filter(function (a) { return a[0] !== 'reset'; }).map(function (a) { var on = have.indexOf(a[0]) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="adm-role" data-role="' + role + '" data-ab="' + a[0] + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + esc(a[1]) + '</button>'; }).join('') + '</div>'; }).join('') + '</div>';
+      ['manager', 'staff'].map(function (role) { var have = V2.staff.rolePerms(sf.rolePerms, role); return '<div class="group">' + role.charAt(0).toUpperCase() + role.slice(1) + '</div><div class="chips">' + abil.filter(function (a) { return a[0] !== 'reset' || admIsOwner(v);   }).map(function (a) { var on = have.indexOf(a[0]) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" data-act="adm-role" data-role="' + role + '" data-ab="' + a[0] + '" aria-pressed="' + on + '">' + (on ? '✓ ' : '') + esc(a[1]) + '</button>'; }).join('') + '</div>'; }).join('') + '</div>';
     return h;
   }
   /* @admin @permission @log — whether the Admin person may do this */
@@ -6440,6 +6619,11 @@
   /* @admin @permission — Admin's buttons */
   function admAct(act, b) {
     var v = views();
+    if (act === 'adm-hol' || act === 'adm-hol-auto') { admHol(v, act, b.dataset.id, Number(b.dataset.ref)); return; }
+    if (act === 'adm-off') { var ofT = b.dataset.id ? logFold('timeoff').byId.get(b.dataset.id) : null; if (!admCan(v, 'employees') || (b.dataset.id && !ofT)) { render(); return; }
+      window.__v1modal(V2.paydesk.offBox(ofT, v.staff.employees.filter(function (x) { return x.active !== false; }).sort(function (x, y) { return String(x.name).localeCompare(String(y.name)); }), function (id) { return empName(v, id); }, isoDay(new Date()))); return; }
+    if (act === 'adm-fixas') { var fa = logFold('timefix').byId.get(b.dataset.id); if (!fa || fa.status !== 'pending') { render(); return; } window.__v1modal(V2.paydesk.fixBox(fa, empName(v, fa.empId), V2.myhours.boxTime)); return; }
+    if (act === 'adm-ppback') { admBack(v, adm.ppEmp, b.dataset.id); return; }
     if (act === 'adm-take') { admTake.month = String(b.dataset.m || ''); admTake.err = ''; render(); return; }
     if (act === 'adm-take-load') { admTakeLoad(String(b.dataset.m || ''), String(b.dataset.to || ''), String(b.dataset.pm || ''), String(b.dataset.pto || '')); return; }
     if (act === 'adm-unlock') { pinAsk({ title: 'Open Admin', sub: 'Prices, stores and staff. It locks again when you leave it.', ok: 'Open Admin', need: 'admin', gate: 'admin', go: function admGo(emp) { if (tileGate('admin', emp, function () { leaveTab('admin'); tab = 'admin'; admGo(emp); })) return; adm.emp = emp.id; adm.edit = null; render(); } }); return; }
@@ -6452,6 +6636,7 @@
     if (act === 'adm-flag-owed') { leaveTab('owed'); tab = 'owed'; render(); return; }
     if (act === 'adm-longout') {
       var le = admEmp(v), lid = b.dataset.id, lon = openShifts(v)[lid], lat = Date.now(); if (!le || le.role !== 'owner' || !lon) { render(); return; }
+      if ((V2.employees.emp(v.staff, lid) || {}).active === false) { toast('Their PIN is switched off, so nobody knows when they left. Set the time under Payroll → Time entries.', true); render(); return; }
       var okL = lon.v2 ? rec('clock.out', lid, { empId: lid, at: lat, shiftId: lon.v2 }, le.id) : (function () { var r1 = logFold('punches').rowById.get(lon.v1), done = Object.assign({}, r1, { out: lat, edited: true, editBy: String(le.name).slice(0, 80), editAt: lat }); delete done.src; return rec('punch.row', lon.v1, done, le.id); })();
       if (okL) toast('Clocked out — review the time on Payroll'); render(); return;
     }
@@ -6464,6 +6649,8 @@
       return;
     }
     if (act === 'adm-status') { loadHubStatus(true); return; }
+    if (act === 'adm-cutoff') { cutOffAsk(b.dataset.id); return; }
+    if (act === 'adm-switch') { switchAsk(b.dataset.id, !b.dataset.on); return; }
     if (act === 'adm-cardholds') { cardHolds.msg = ''; loadCardHolds(true); return; }
     if (act === 'adm-cardlook') { admCardLook(b.dataset.key); return; }
     if (act === 'adm-cardrec') { window.collectionResolve(b.dataset.id); return; }
@@ -6532,6 +6719,11 @@
           var ok = pl.facts.every(function (f) { return rec(f.type, f.key, f.payload, owner.id); }); admC.dupe = null; admC.keep = null; if (ok) toast('🔀 Merged — ' + pl.moved + ' order' + (pl.moved === 1 ? '' : 's') + ' moved'); render(); } });
       return;
     }
+    if (act === 'adm-cold') { admC.old = !admC.old; render(); return; }
+    if (act === 'adm-cback') { var bid = b.dataset.id, bpl = V2.custadmin.backPlan(v, bid, {}); if (bpl.refused) { toast(bpl.refused, true); return; }
+      pinAsk({ title: 'Bring back ' + bpl.name + '?', sub: 'They can be found and rung up again. If they were on the route, put them back on it by hand.', ok: 'Bring back', ownerOnly: true, ownerMsg: 'Bringing a customer back is owner-only', gate: 'owner gate — BRING BACK customer',
+        go: function (owner, v2) { var bp = V2.custadmin.backPlan(v2, bid, { by: owner.name }); if (bp.refused) { toast(bp.refused, true); return; } if (bp.facts.every(function (f) { return rec(f.type, f.key, f.payload, owner.id); })) toast('↩ ' + bp.name + ' is back'); render(); } });
+      return; }
     if (act === 'adm-cretire') {
       var rid = b.dataset.id, rpre = V2.custadmin.retirePlan(withAll(v), rid, {}); if (rpre.refused) { toast(rpre.refused, true); return; }
       pinAsk({ title: 'Retire this customer?', sub: 'No orders are on file. The record is kept, just no longer offered.' + ((rpre.leaves || []).length ? ' Also: ' + rpre.leaves.join(', ') + '.' : ''), ok: 'Retire',     ownerOnly: true, ownerMsg: 'Retiring a customer is owner-only', gate: 'owner gate — RETIRE customer',
@@ -6553,12 +6745,14 @@
     if (act === 'adm-taxprint') { if (!admCan(v, 'reports')) return; admTaxPrint(v); return; }
     if (act === 'adm-sub') { adm.sub = b.dataset.sub; adm.edit = null; adm.arm = null; render(); return; }
     if (act === 'adm-flag-fix') { adm.sub = 'payroll'; adm.edit = null; adm.arm = null; render(); return; }
-    if (act === 'adm-fix') { admFixDecide(v, b.dataset.id, b.dataset.ok === '1'); return; }
+    if (act === 'adm-fix') { if (b.dataset.ok === '1') { admFixDecide(v, b.dataset.id, true); return; }
+      askBox({ title: '✖ Deny the time fix', message: 'Their time stays as it is. They read your words in the Employee Hub.', label: 'Why', value: '', required: true, ok: 'Next' }, function (said) { admFixDecide(views(), b.dataset.id, false, { note: String(said || '').trim().slice(0, 200) }); }); return; }
     if (act === 'adm-reprice') { var vr = views(); if (!admIsOwner(vr)) { toast('🔒 Only the owner re-prices open orders', true); return; } repriceKit(vr).preview(); return; }
     if (act === 'adm-bulk') { var vb = views(); if (!admMay(vb, 'prices', 'change prices')) return; bulkKitP(vb).open(); return; }
     if (act === 'adm-new' || act === 'adm-edit') { adm.edit = { kind: b.dataset.kind, id: act === 'adm-edit' ? b.dataset.id : null }; adm.arm = null; render(); window.scrollTo(0, 0); var i = document.querySelector('.adm-form input'); if (i) i.focus(); return; }
     if (act === 'adm-cancel') { adm.edit = null; adm.arm = null; render(); return; }
     if (act === 'adm-arm') { adm.arm = b.dataset.key; render(); return; }
+    if (act === 'adm-retire' && String(b.dataset.key).indexOf('store:') === 0) { admStoreClose(v, String(b.dataset.key).slice(6)); return; }
     if (act === 'adm-retire') {
       var k = String(b.dataset.key), isUp = k.indexOf('up:') === 0, id = k.slice(k.indexOf(':') + 1), e = admMay(v, 'prices', isUp ? 'retire an upcharge' : 'retire an item'); if (!e) return;
       var was = isUp ? v.pricebook.upcharges.filter(function (x) { return x.upId === id; })[0] : V2.pricebook.item(v.pricebook, id);
@@ -6569,22 +6763,79 @@
     }
     if (act === 'adm-role') {
       var e2 = admMay(v, 'employees', 'role permissions'); if (!e2) return;
-      if (rec('staff.roles', 'roles', { rolePerms: V2.admin.toggleRolePerm(v.staff.rolePerms, b.dataset.role, b.dataset.ab) }, e2.id)) { toast('Role permissions saved'); render(); syncNow(); }
+      var rpN = V2.admin.toggleRolePerm(v.staff.rolePerms, b.dataset.role, b.dataset.ab), rpA = V2.staff.ABILITIES.filter(function (a) { return a[0] === b.dataset.ab; })[0], rpOn = V2.staff.rolePerms(rpN, b.dataset.role).indexOf(b.dataset.ab) >= 0;
+      if (b.dataset.ab === 'reset' && !admIsOwner(v)) { toast('🔒 Only the owner gives or takes the right to reset data', true); return; }
+      if (rec('staff.roles', 'roles', { rolePerms: rpN, log: { type: 'Role perms', detail: 'Every ' + b.dataset.role + ' · ' + (rpA ? rpA[1] : b.dataset.ab) + ': ' + (rpOn ? 'off ⇒ on' : 'on ⇒ off') } }, e2.id)) { toast('Role permissions saved'); render(); syncNow(); }
     }
+  }
+  /* @store @admin @permission */
+  function admStoreClose(v, id) {
+    var e = admMay(v, 'settings', 'close or bring back a store'); if (!e) return; var st = v.pricebook.stores, was = st[id];
+    var r = V2.admin.closeStore(was, Object.keys(st).map(function (k) { return st[k]; })); adm.arm = null;
+    if (r.refused) { toast(r.refused, true); render(); return; }
+    if (rec('pricebook.store.set', id, r.payload, e.id)) admDone(r.back ? '↩ ' + was.name + ' is open again' : was.name + ' is closed for good — everything it did is kept'); else render();
+  }
+  /* @payroll @timeclock @admin @fact */
+  function admHol(v, act, empId, ref, hrs, why) {
+    var e = V2.employees.emp(v.staff, empId); if (!e || !(ref > 0)) { render(); return; }
+    if (!admCan(v, 'payroll')) { toast('🔒 Holiday hours need someone allowed payroll', true); return; }
+    var k = payrollKit(v, ref), p = k.payPeriodOf(ref), auto = k.holidayAuto(empId, p), have = (e.holUsed || {})[String(p.start)], now = have == null ? auto : have;
+    if (act === 'adm-hol') { window.__v1modal(V2.paydesk.holBox({ empId: empId, name: e.name, label: k.payrollRange(p), start: p.start, days: k.holidaysIn(p.start, p.end).map(function (h) { return h.name; }), auto: auto, now: now, typed: have != null })); return; }
+    var clear = act === 'adm-hol-auto', r = V2.paydesk.holOf(e, p.start, clear ? null : hrs, why); if (r.refused) { toast(r.refused, true); return; }
+    var said = 'holiday hours ' + now.toFixed(2) + ' ⇒ ' + (clear ? auto.toFixed(2) + ' (automatic)' : r.now.toFixed(2)) + ' for ' + k.payrollRange(p);
+    pinAsk({ title: 'Payroll edit — ' + e.name, sub: said.charAt(0).toUpperCase() + said.slice(1) + '. ' + (clear ? '' : r.why), ok: 'Save the payroll edit', need: 'payroll', gate: 'holiday hours', go: function (pe, v2) {
+      var r2 = V2.paydesk.holOf(V2.employees.emp(v2.staff, empId) || e, p.start, clear ? null : hrs, why); if (r2.refused) { toast(r2.refused, true); return; }
+      if (rec('employee.set', empId, { empId: empId, set: r2.set, why: r2.why, log: { type: 'PAYROLL EDIT', detail: e.name + ' · ' + said + ' · ' + r2.why } }, pe.id)) { window.closeModal(); admDone('Holiday hours saved'); } } });
+  }
+  /* @payroll @timeclock @admin */
+  function admBack(v, empId, sid) {
+    if (!admCan(v, 'payroll')) { toast('🔒 Fixing time needs someone allowed payroll', true); return; }
+    var all = entriesOf(v, empId, { start: 0, end: Infinity }), x = all.filter(function (e) { return e.id === sid; })[0]; if (!x || !x.voided) { render(); return; }
+    if (!x.out) { toast('That shift never had a clock-out — use + Add a shift the clock missed, with its times', true); return; }
+    var over = all.filter(function (e) { return e.id !== sid && !e.voided && e.in < x.out && (e.out || Date.now()) > x.in; })[0]; if (over) { toast('It would overlap another shift of theirs (' + V2.payroll.shiftWords(over.in, over.out) + ') — fix or void that one first', true); return; }
+    askBox({ title: 'Bring this shift back — ' + empName(v, empId), message: V2.payroll.shiftWords(x.in, x.out) + '. It counts and is paid again.', label: 'Why (it goes on the Activity log)', value: '', required: true, ok: 'Next' }, function (said) {
+      pinAsk({ title: 'Bring this shift back — ' + empName(v, empId), sub: V2.payroll.shiftWords(x.in, x.out) + '. It counts and is paid again.', ok: 'Bring it back', need: 'payroll', gate: 'entry void taken back', go: function (pe) { ppWrite('back', empId, x, x.in, x.out, pe, String(said || '').trim().slice(0, 200)); } }); });
   }
   /* @admin @permission @input — every Admin form */
   function admSubmit(kind, d, id) {
     var v = views(), r, e;
+    if (kind === 'adm-hol') { admHol(v, 'save', id, Number(d.get('ref')), d.get('hrs'), d.get('why')); return; }
+    if (kind === 'adm-fixas') { var fx2 = logFold('timefix').byId.get(id), fIn = fromLocal(d.get('in')), fOut = fromLocal(d.get('out')); if (!fx2) return;
+      if (!fIn || !fOut) { toast('Enter both times', true); return; } if (fOut <= fIn) { toast('The clock-out comes after the clock-in', true); return; } if (V2.payroll.longShift(fIn, fOut)) { toast('That is more than 24 hours — fix it under Time entries', true); return; }
+      admFixDecide(v, id, true, { in: fIn, out: fOut, note: String(d.get('note') || '').trim().slice(0, 200) }); return; }
+    if (kind === 'adm-off') {
+      if (!(e = admMay(v, 'employees', 'time off'))) return; var offT = id ? logFold('timeoff').byId.get(id) : null; if (id && !offT) { window.closeModal(); render(); return; }
+      var offF = { emp: d.get('emp'), from: d.get('from'), to: d.get('to'), status: d.get('status'), why: d.get('why') }, offN = function (x) { return empName(v, x); }, offI = uid('to');
+      r = V2.paydesk.offOf(offF, offT, offI, e.name, offN); if (r.refused) { toast(r.refused, true); return; }
+      pinAsk({ title: offT ? 'Change this time off' : 'Enter this time off', sub: r.words, ok: 'Save', need: 'employees', gate: 'time off by hand', go: function (pe) {
+        if (V2.paydesk.offOf(offF, offT, offI, pe.name, offN).facts.every(function (f) { return rec(f.type, f.key, f.payload, pe.id); })) { window.closeModal(); admDone(offT ? 'Time off changed' : 'Time off saved'); } } }); return;
+    }
+    if (kind === 'adm-payrules') {
+      if (!admIsOwner(v)) { toast('🔒 Only the owner changes the holiday pay rules', true); return; }
+      r = V2.paydesk.rulesOf({ prDay: d.getAll('prDay'), prOwn: d.getAll('prOwn'), prNew: d.get('prNew'), prNewName: d.get('prNewName'), prNewYear: d.get('prNewYear'), prWho: d.get('prWho'), prOver: d.get('prOver'), prCap: d.get('prCap'), prFrom: d.get('prFrom') }, v.pricebook.payRules, isoDay(new Date()));
+      if (r.refused) { toast(r.refused, r.refused !== 'Nothing changed'); return; } var prR = r;
+      pinAsk({ title: 'Holiday pay rules', sub: prR.words + '.' + (prR.past ? V2.paydesk.PAST_PAY : ''), ok: 'Save the rules', ownerOnly: true, gate: 'holiday pay rules', go: function (o) { if (rec('pricebook.settings.set', 'settings', { payRules: prR.payRules, log: { type: 'Holiday pay rules', detail: prR.words } }, o.id)) admDone('Holiday pay rules saved'); } }); return;
+    }
+    if (kind === 'adm-payyear') {
+      if (!admIsOwner(v)) { toast('🔒 Only the owner changes these', true); return; }
+      r = V2.paydesk.yearOf({ pyVac: d.get('pyVac'), pyWage: d.get('pyWage'), pyMonth: d.get('pyMonth') }, v.pricebook, isoDay(new Date())); if (r.refused) { toast(r.refused, r.refused !== 'Nothing changed'); return; } var pyR = r;
+      pinAsk({ title: 'Vacation and minimum wage', sub: pyR.words.join('. ') + '.', ok: 'Save these', ownerOnly: true, gate: 'year-end vacation', go: function (o) { if (rec('pricebook.settings.set', 'settings', Object.assign({}, pyR.set, { log: { type: 'Pay settings', detail: V2.paydesk.fit('', pyR.words, 300) } }), o.id)) admDone('Saved'); } }); return;
+    }
+    if (kind === 'adm-textwords') {
+      if (!(e = admMay(v, 'settings', 'change what the texts say'))) return;
+      r = V2.textwords.read(function (n) { return d.get(n); }, v.pricebook); if (r.refused) { toast(r.refused, r.refused !== 'Nothing changed'); return; } var twR = r;
+      pinAsk({ title: 'What the texts say', sub: 'A customer would read: ' + twR.show.join(' · '), ok: 'Save the words', need: 'settings', gate: 'words of the texts', go: function (o) { if (rec('pricebook.settings.set', 'settings', { textWords: twR.textWords, log: { type: 'Words of the texts', detail: V2.paydesk.fit('', twR.words, 1500) } }, o.id)) admDone('The words are saved'); } }); return;
+    }
     if (kind === 'adm-item') {
       if (!(e = admMay(v, 'prices', 'save an item'))) return;
-      r = V2.admin.savePrice({ name: d.get('name'), service: d.get('service'), cat: d.get('cat'), price: d.get('price'), pieces: d.get('pieces'), rack: d.get('rack'), station: d.get('station'), askPrice: d.get('askPrice') === 'on' }, id ? V2.pricebook.item(v.pricebook, id) : null, uid('i'));
+      r = V2.admin.savePrice({ name: d.get('name'), service: d.get('service'), cat: d.get('cat'), price: d.get('price'), pieces: d.get('pieces'), rack: d.get('rack'), station: d.get('station'), askPrice: d.get('askPrice') === 'on', warn: d.get('warn') || '' }, id ? V2.pricebook.item(v.pricebook, id) : null, uid('i'));
       if (r.refused) { toast(r.refused, true); return; }
       if (rec('pricebook.item.set', r.payload.itemId, r.payload, e.id)) admDone(id ? 'Item updated' : 'Item added ✓'); return;
     }
     if (kind === 'adm-up') {
       if (!(e = admMay(v, 'prices', 'save an upcharge'))) return;
       var upWas = id ? v.pricebook.upcharges.filter(function (x) { return x.upId === id; })[0] : null, hasAuto = d.get('hasAuto') === '1';
-      r = V2.admin.saveUpcharge({ name: d.get('name'), level: d.get('level'), basis: d.get('basis'), amount: d.get('amount'), press: d.get('press'), creaseOnly: !!d.get('creaseOnly'), follows: !!d.get('follows'), auto: hasAuto ? !!d.get('auto') : null }, upWas, uid('u'), v.pricebook.upcharges);
+      r = V2.admin.saveUpcharge({ name: d.get('name'), level: d.get('level'), basis: d.get('basis'), amount: d.get('amount'), press: d.get('press'), creaseOnly: !!d.get('creaseOnly'), follows: !!d.get('follows'), auto: hasAuto ? !!d.get('auto') : null, maxStack: d.get('maxStack') || '' }, upWas, uid('u'), v.pricebook.upcharges);
       if (r.refused) { toast(r.refused, true); return; }
       if (rec('pricebook.upcharge.set', r.payload.upId, r.payload, e.id)) {
         if (hasAuto && !!(upWas && upWas.auto) !== !!r.payload.auto && !!v.pricebook.hslFree !== !r.payload.auto) rec('pricebook.settings.set', 'settings', { hslFree: !r.payload.auto }, e.id);
@@ -6594,7 +6845,7 @@
     }
     if (kind === 'adm-store') {
       if (!(e = admMay(v, 'settings', 'save a store'))) return;
-      r = V2.admin.saveStore({ name: d.get('name'), tax: d.get('tax'), zip: d.get('zip'), addr: d.get('addr') }, id ? v.pricebook.stores[id] : null, Object.keys(v.pricebook.stores).map(function (k) { return v.pricebook.stores[k]; }));
+      r = V2.admin.saveStore(Object.assign({ name: d.get('name'), tax: d.get('tax'), zip: d.get('zip'), addr: d.get('addr') }, V2.shopform.readStore(d)), id ? v.pricebook.stores[id] : null, Object.keys(v.pricebook.stores).map(function (k) { return v.pricebook.stores[k]; }));
       if (r.refused) { toast(r.refused, true); return; }
       if (rec('pricebook.store.set', r.payload.storeId, r.payload, e.id)) admDone(r.payload.name + ' saved · sales tax ' + pct(r.payload.taxRate)); return;
     }
@@ -6620,8 +6871,8 @@
     }
     if (kind === 'adm-rules') {
       if (!(e = admMay(v, 'settings', 'save the shop rules'))) return;
-      r = V2.admin.saveRules({ splitSize: d.get('splitSize'), washFold: d.get('washFold'), acctHoldDays: d.get('acctHoldDays'), rackMode: d.get('rackMode'), promiseDays: d.get('promiseDays'), billingDay: d.get('billingDay'), reminderDays: d.get('reminderDays'), storageDays: d.get('storageDays'), autoCloseOn: d.get('autoCloseOn'), autoCloseTime: d.get('autoCloseTime'), storagePct: d.get('storagePct'), washFoldLoad: d.get('washFoldLoad'), rushDays: d.get('rushDays'), stainSeconds: d.get('stainSeconds'), taxEmail: d.get('taxEmail'),
-        holDueAlt: d.get('holDueAlt'), holRemove: d.getAll ? d.getAll('holRemove') : null, holClosedDate: d.get('holClosedDate'), holClosedName: d.get('holClosedName'), holDueStores: d.getAll ? d.getAll('holDueStores') : null, holDueFrom: d.get('holDueFrom'), holDueTo: d.get('holDueTo'), holDueDate: d.get('holDueDate'), holDueName: d.get('holDueName') }, v.pricebook);
+      r = V2.admin.saveRules(Object.assign(V2.shopform.readRules(d, v.pricebook), { splitSize: d.get('splitSize'), washFold: d.get('washFold'), acctHoldDays: d.get('acctHoldDays'), rackMode: d.get('rackMode'), promiseDays: d.get('promiseDays'), billingDay: d.get('billingDay'), reminderDays: d.get('reminderDays'), storageDays: d.get('storageDays'), autoCloseOn: d.get('autoCloseOn'), autoCloseTime: d.get('autoCloseTime'), storagePct: d.get('storagePct'), washFoldLoad: d.get('washFoldLoad'), stainSeconds: d.get('stainSeconds'), taxEmail: d.get('taxEmail'),
+        holDueAlt: d.get('holDueAlt'), holRemove: d.getAll ? d.getAll('holRemove') : null, holClosedDate: d.get('holClosedDate'), holClosedName: d.get('holClosedName'), holDueStores: d.getAll ? d.getAll('holDueStores') : null, holDueFrom: d.get('holDueFrom'), holDueTo: d.get('holDueTo'), holDueDate: d.get('holDueDate'), holDueName: d.get('holDueName') }), v.pricebook);
       if (r.refused) { toast(r.refused, r.refused !== 'Nothing changed'); return; }
       admRulesSave(v, e, r.payload); return;
     }
@@ -6629,20 +6880,24 @@
       if (!(e = admMay(v, 'employees', 'save an employee'))) return;
       var emps = v.staff.employees, was = id ? V2.employees.emp(v.staff, id) : null, perms = {};
       V2.staff.ABILITIES.forEach(function (a) { perms[a[0]] = String(d.get('perm_' + a[0]) || ''); });
-      var change = V2.admin.employeeChange({ name: d.get('name'), role: d.get('role'), pin: d.get('pin'), active: !!d.get('active'), perms: perms, rate: d.get('rate'), dept: d.get('dept'), vacAnnual: d.get('vacAnnual'), lang: d.get('lang'), mainStore: admIsOwner(v) ? d.get('mainStore') : null }, was);
-      var who = e.id, empId = id || uid('e');
+      var change = V2.admin.employeeChange({ name: d.get('name'), role: d.get('role'), pin: d.get('pin'), active: !!d.get('active'), perms: perms, rate: d.get('rate'), dept: d.get('dept'), vacAnnual: d.get('vacAnnual'), lang: d.get('lang'), slip: !!d.get('printSlip')  , mainStore: admIsOwner(v) ? d.get('mainStore') : null }, was);
+      var who = e.id, empId = id || uid('e'), raise = V2.paydesk.raiseOf({ rate: d.get('rate'), rateFrom: d.get('rateFrom'), rateDay: d.get('rateDay') }, was, isoDay(new Date())); if (raise.refused) { toast(raise.refused, true); return; }
       (change.pin != null && V2.staff.pinValid(change.pin) ? V2.staff.pinTaken(change.pin, emps, id || null) : Promise.resolve(null)).then(function (taken) {
         var bad = V2.staff.employeeSaveCheck(emps, id || null, change, taken); if (bad) { toast(bad, true); return; }
         return (change.pin != null ? V2.staff.pinRecord(change.pin) : Promise.resolve(null)).then(function (pr) {
-          var set = V2.admin.employeeSet(change, was, pr, isoDay(new Date())); if (!Object.keys(set).length) { toast('Nothing changed'); return; }
+          var set = V2.admin.employeeSet(change, was, pr, isoDay(new Date())); if (raise.rates) set.rate = raise.rates[raise.rates.length - 1].rate; if (!Object.keys(set).length) { toast('Nothing changed'); return; }
           if (set.mainStore != null && !Object.prototype.hasOwnProperty.call((v.pricebook && v.pricebook.stores) || {}, set.mainStore)) { toast('That store is not in the price book', true); return; }
-          var save = function (by) { if (rec('employee.set', empId, { empId: empId, set: set }, by)) admDone('Employee ' + (id ? 'updated' : 'added') + ': ' + change.name + ' (' + change.role + ')'); };
-          var payW = V2.admin.payChanged(change, was) ? (change.rate !== (was.rate || 0) ? 'Pay rate ' + dollars(was.rate || 0) + ' ⇒ ' + dollars(change.rate) + '. ' : '') + (change.vacAnnual !== (was.vacAnnual || 0) ? 'Vacation hours ' + (was.vacAnnual || 0) + ' ⇒ ' + change.vacAnnual + '.' : '') : '';
+          var line = V2.paydesk.fit(change.name + ' · ' + (was ? '' : 'added · '), V2.paydesk.staffWords(was, set, { abilities: V2.staff.ABILITIES, storeName: storeName, rate: raise.words }), 900);
+          var openWas = was && was.active === false && set.active === true ? V2.payroll.v1Timeclock(logFold('punches'), v.clock).filter(function (x) { return x.empId === empId && !x.out && !x.voided; })[0] : null;
+          if (openWas) { toast('Not saved. ' + change.name + ' never clocked out on ' + new Date(openWas.in).toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' }) + ', and switched on again that shift would count every hour since. Set the time they left first, under Time entries (or void it there), then tick Active', true); return; }
+          var still = set.active === false ? V2.payroll.v1Timeclock(logFold('punches'), v.clock).filter(function (x) { return x.empId === empId && !x.out && !x.voided && Date.now() - x.in < 45 * 86400000; })[0] : null;
+          var save = function (by) { if (rec('employee.set', empId, Object.assign({ empId: empId, set: set, log: { type: 'Employee', detail: line } }, raise.rates ? { rates: raise.rates } : {}), by)) admDone('Employee ' + (id ? 'updated' : 'added') + ': ' + change.name + ' (' + change.role + ')' + (still ? '. ⏰ They are still clocked in since ' + new Date(still.in).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ': set the time they left under Time entries, or those hours are not paid' : '')); };
+          var payW = raise.rates || V2.admin.payChanged(change, was) ? (raise.rates ? raise.words.charAt(0).toUpperCase() + raise.words.slice(1) + '.' + (raise.past ? V2.paydesk.PAST_PAY : '') + ' ' : change.rate !== (was.rate || 0) ? 'Pay rate ' + dollars(was.rate || 0) + ' ⇒ ' + dollars(change.rate) + '. ' : '') + (change.vacAnnual !== (was.vacAnnual || 0) ? 'Vacation hours ' + (was.vacAnnual || 0) + ' ⇒ ' + change.vacAnnual + '.' : '') : '';
           if (set.mainStore != null) {
             pinAsk({ title: 'Main store — ' + change.name, sub: storeName(set.mainStore) + (set.mainStoreSince ? ', from today (' + set.mainStoreSince + '): the shifts before today keep their store; the holiday, vacation and payout hours of this pay period go to ' + storeName(set.mainStore) + '.' : ': every day of theirs.') + (payW ? ' ' + payW : ''),
               ok: 'Save', ownerOnly: true, gate: 'main store', go: function (o) { save(o.id); } }); return;
           }
-          if (!payW) { save(who); return; }
+          if (!payW) { savePass(e, function () { save(who); }); return; }
           pinAsk({ title: 'Payroll edit — ' + change.name, sub: payW,
             ok: 'Save the payroll edit', need: 'payroll', gate: 'payroll edit', go: function (pe) { save(pe.id); } });
         });
@@ -6774,8 +7029,8 @@
   function cardsPanel(c, v) {
     if (!cardsHub.on && !((v.cards && v.cards.byCust[c.id]) || []).length) return '';
     var k = cofKit(v), kc = k.custById[c.id]; if (!kc) return '';
-    var h = k.custCardsHtml(kc, c.id), cards = kc.cards || [], i = 0;
-    if (cardsHub.on) h = h.replace(/<div class="right">/g, function (m0) { var cd = cards[i++]; return (cd && !cd.default) ? m0 + '<button class="btn" onclick="cardSetDefault(' + jsArg(c.id) + ',' + jsArg(cd.id) + ')">★ Default</button> ' : m0; });
+    var h = k.custCardsHtml(kc, c.id), cards = kc.cards || [], i = 0, j = 0;
+    if (cardsHub.on) h = h.replace(/<div class="right">/g, function (m0) { var cd = cards[i++]; return (cd && !cd.default) ? m0 + '<button class="btn" onclick="cardSetDefault(' + jsArg(c.id) + ',' + jsArg(cd.id) + ')">★ Default</button> ' : m0; }).replace(/<div class="right">/g, function (m0) { var ce = cards[j++]; return ce ? m0 + '<button class="btn" onclick="cardEdit(' + jsArg(c.id) + ',' + jsArg(ce.id) + ')">✏️ Edit</button> ' : m0; });
     else h = h.replace(/<button class="btn" onclick="chargeCardOnFile\([^)]*\)">Charge balance<\/button> /g, '').replace(/<button class="back" onclick="removeCardOnFile\([^)]*\)">🗑<\/button>/g, '');
     return '<div class="card v1rep">' + h + (cardsHub.on ? '' : '<p class="muted" style="margin:6px 0 0">💳 Card on file is switched off on the hub — no card can be added, tested, charged or removed. Ask the owner to turn card payments back on.</p>') + '</div>';
   }
@@ -6801,6 +7056,16 @@
     window.__vaultIds = window.__vaultIds || {}; window.__vaultIds[tok] = r.cardId; cofKit().cardSaveUnverified(cid, tok, exp); }); };
   /* @card @customer — the customer's default card */
   window.cardSetDefault = function (cid, cardId) { if (!cardsHub.on) { toast('💳 Card on file is switched off on the hub — nothing was changed', true); return; } if (rec('card.defaulted', cid, { custId: cid, cardId: cardId })) toast('★ Default card set — the one a charge uses'); syncNow(); window.customerCard(cid); };
+  /* @card @customer */
+  function cardFaceOf(cid, cardId) { var c0 = views().cards; return ((c0 && c0.byCust[cid]) || []).filter(function (x) { return x.id === cardId; })[0] || null; }
+  /* @card @customer */
+  window.cardEdit = function (cid, cardId) { var cd = cardFaceOf(cid, cardId); if (!cd || !cardsHub.on) { toast(cd ? '💳 Card on file is switched off on the hub — nothing was changed' : 'That card is no longer on file', true); return; } window.__v1modal(V2.cardedit.faceBox(cd, cid)); };
+  /* @card @customer @fact */
+  window.cardEditSave = function (cid, cardId) {
+    var cd = cardFaceOf(cid, cardId), val = function (x) { var el = document.getElementById(x); return el ? el.value : ''; }; if (!cd) { toast('That card is no longer on file', true); return; }
+    var r = V2.cardedit.faceEdit(cd, { exp: val('ce-exp'), label: val('ce-label'), zip: val('ce-zip') }, Date.now()); if (r.refused) { toast(r.refused, true); return; } if (r.same) { toast('Nothing changed'); return; }
+    pinAsk({ title: '✏️ Change a saved card', sub: r.words, ok: 'Save these details', gate: 'change a saved card', go: function (emp) {
+      if (rec('card.edited', cid, { custId: cid, cardId: cardId, set: r.set, log: { type: 'Card changed', detail: r.words } }, emp.id)) { toast('✏️ Saved.' + (r.set.exp ? ' Tap 🔍 Test to ask the bank about the new date.' : '')); syncNow(); window.closeModal(); window.customerCard(cid); } } }); };
   /* @card */
   window.payReaderCancel = function (cid) { var cr = window.__cardRun; window.__cardRun = null; if (cr) payHub('cancel', { store: cr.store }); window.closeModal(); if (cid) window.customerCard(cid); };
   /* @pickup @money */
@@ -6880,7 +7145,7 @@
     return n;
   }
   /* @keyboard */
-  function keysTopBox() { var top = null; ['formbox', 'ticketbox', 'cardbox', 'pinbox'].forEach(function (id) { var b = document.getElementById(id); if (b && b.innerHTML && (!top || (top.compareDocumentPosition(b) & 4))) top = b; }); return top || keysInlineBox(); }
+  function keysTopBox() { var top = null; ['formbox', 'ticketbox', 'cardbox', 'pinbox'].forEach(function (id) { var b = document.getElementById(id); if (b && b.innerHTML && (!top || (top.compareDocumentPosition(b) & 4))) top = b; }); if (!top && tab === 'detail' && det && det.typed) top = document.querySelector('#main .det-typed.card');   return top || keysInlineBox(); }
   /* @keyboard @pickup */
   function keysInlineBox() { if (tab !== 'customers' && tab !== 'owed') return null; return document.querySelector('#main form[data-form="pkcash"], #main form[data-form="pkcheck"], #main form[data-form="pkpnp"], #main form[data-form="owcheck"]'); }
   /* @keyboard @card */
@@ -6891,6 +7156,7 @@
       var x = b.querySelector('[data-act="card-cancel"], [data-act="card-close"]'); if (x) x.click(); return; }
     if (b.id === 'ticketbox') { b.className = ''; b.innerHTML = ''; return; }
     if (b === keysInlineBox()) { var bk = b.querySelector('[data-act="pk-mode"]:not([data-mode]), [data-act="ow-mode"]:not([data-mode])'); if (bk) bk.click(); return; }
+    if (tab === 'detail' && det && det.typed) { var tx = b.querySelector('[data-act="det-typed-x"]'); if (tx) { tx.click(); return; } }
     if (b.querySelector && b.querySelector('.qsearch')) qsLatch();
     window.closeModal();
   }
@@ -6999,7 +7265,8 @@
     if (!ql) return; var L = { cust: ql.cust, order: ql.order, hsl: ql.hsl }, t = L.cust || L.order ? 'customers' : 'search';
     pinAsk({ title: '🔑 ' + TILE_PIN[t] + ' — your PIN', sub: 'Sign in to work on this. What you do here is written down under your name.', ok: 'Sign in', gate: TILE_PIN[t].toLowerCase() + ' screen',
       go: function qsGo(emp) { if (tileGate(t, emp, function () { qsGo(emp); })) return;
-        qsDrop(); keysKit().opBegan(emp.id, t, false); leaveTab(t); op = { empId: emp.id, tab: t }; tileFresh(t); tab = t;
+        qsDrop(); if (det && !detSaveOnLeave()) { render(); return; }
+        keysKit().opBegan(emp.id, t, false); leaveTab(t); op = { empId: emp.id, tab: t }; tileFresh(t); tab = t;
         if (L.order) window.routeOrder(L.order); else if (L.cust) searchOpenCust(L.cust); else { window.__searchOther = false; srch.hsl = String(L.hsl || ''); window.scrollTo(0, 0); render(); } } });
   }
   /* @screen @pickup */
@@ -7065,9 +7332,10 @@
     if (detDoorMoves(act) && detDoorWait()) return;
     if (act === 'home-audit') { homeAudit(); return; }
     if (act.indexOf('det-') === 0) { ev.preventDefault(); detAct(act, b); return; }
-    if (act.indexOf('adm-') === 0) { ev.preventDefault(); admAct(act, b); return; }
+    if (act.indexOf('adm-') === 0) { ev.preventDefault(); passFirst(act, function () { admAct(act, b); }); return; }
     if (act.indexOf('as-') === 0) { ev.preventDefault(); asmAct(act, b); if (typeof asmTop === 'function') asmTop(); return; }
     if (act.indexOf('rk-') === 0) { ev.preventDefault(); rackAct(act, b); return; }
+    if (act.indexOf('tf-') === 0) { ev.preventDefault(); tfixAct(act, b); return; }
     if (act.indexOf('in-') === 0) { ev.preventDefault(); intakeAct(act, b); return; }
     if (act === 'cq-both') { pick.both = true; renderCustomers(); var cqn = document.getElementById('q'); if (cqn) cqn.focus(); return; }
     if (act === 'pick' && qk.hb) qk.hb = false;
@@ -7159,7 +7427,7 @@
     var d = formRead(f), kind = f.dataset.form, v = S ? views() : null, id = f.dataset.id;
     if (detDoorMoves(null, kind) && detDoorWait()) return;
     if (kind.indexOf('lab-') === 0) { laborSubmit(kind, d, id); return; }
-    if (kind.indexOf('adm-') === 0) { admSubmit(kind, d, id); return; }
+    if (kind.indexOf('adm-') === 0) { passFirst(kind, function () { admSubmit(kind, d, id); }); return; }
     if (kind === 'newshop') { newShopSave(d); return; }
     if (kind === 'setup') { ls(KEY.id, String(d.get('id')).trim()); var sp0 = String(d.get('store') || ''); if (sp0) storePick(sp0); else ls(STORE_HOW, 'adopted'); boot(); return; }
     if (kind === 'token') { var tk0 = String(d.get('token')).trim();
@@ -7324,6 +7592,8 @@
           toast('↩ ' + ob.number + ' back into process' + (plan.arCents > 0 ? ' · ' + money(plan.arCents) + ' off A/R' : '')); render(); syncNow(); } });
       return;
     }
+    if (kind === 'tfixrem') { tfixRemSave(id, f.dataset.rem, d.get('text')); return; }
+    if (kind === 'ticketfix') { tfixSave(id); return; }
     if (kind === 'movestore') {
       var om2 = orderById(v, id), sid = String(d.get('store') || ''); if (!om2 || !sid || sid === String(om2.store)) return;
       var mv = asmXKit(v).moveStore(id, sid), okMv = !!mv; (mv ? mv.facts : []).forEach(function (f) { if (okMv) okMv = rec(f.type, f.key, f.payload); });
@@ -7332,8 +7602,8 @@
     }
     if (kind === 'promise') { var pd = String(d.get('promise') || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(pd)) { toast('Pick a date', true); return; } promKit().setPromise(id, pd, 1); return; }    
     if (kind === 'ready') { if (spotGate(id)) return; var wh = String(d.get('where')).trim();     if (!V2.rack.realSpot(wh)) { toast('Ready has to say where the clothes are', true); return; } if (rec('order.ready', id, { orderId: id, where: wh.slice(0, 40) })) { toast('Ready'); readyTextNow(id); } render(); syncNow(); return; }
-    if (kind === 'dopen') { var c1 = toCents(d.get('counted')); if (!(c1 >= 0)) { toast('Enter the count', true); return; }
-      pinAsk({ title: 'Open the drawer — counted ' + money(c1), ok: 'Open the drawer', need: 'drawer', gate: 'drawer open', go: function (emp) { if (rec('drawer.opened', store(), { store: store(), float: V2.shop.DRAWER_FLOAT * 100, counted: c1 }, emp.id)) toast(c1 === 20000 ? 'Drawer opened at $200.00' : 'Opened at $200.00 — your count ' + money(c1) + ' is flagged'); render(); } }); return; }
+    if (kind === 'dopen') { var c1 = toCents(d.get('counted')), fl1 = Math.round(drawerKit(views()).drawerFloatTarget() * 100); if (!(c1 >= 0)) { toast('Enter the count', true); return; }
+      pinAsk({ title: 'Open the drawer — counted ' + money(c1), ok: 'Open the drawer', need: 'drawer', gate: 'drawer open', go: function (emp) { if (rec('drawer.opened', store(), { store: store(), float: fl1, counted: c1 }, emp.id)) toast(c1 === fl1 ? 'Drawer opened at ' + money(fl1) : 'Opened at ' + money(fl1) + ' — your count ' + money(c1) + ' is flagged'); render(); } }); return; }
     if (kind === 'dclose') { var c2 = toCents(d.get('counted')); if (!(c2 >= 0)) { toast('Enter the count', true); return; }
       pinAsk({ title: 'Close the drawer — counted ' + money(c2), ok: 'Close the drawer', need: 'drawer', gate: 'drawer close', go: function (emp) {
         drawerCloser = { id: emp.id, name: emp.name, at: Date.now() };

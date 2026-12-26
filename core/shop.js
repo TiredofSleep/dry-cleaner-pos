@@ -58,6 +58,9 @@ module.exports = {
   SITE: 'cleaners.example.com',            /* your web site */
   CUSTOMER_URL: 'https://hub.example.com', /* the address customers open: the order tracker, the card and pay pages */
   HUB_URL: 'https://hub.example.com',      /* the hub's own address */
+  SERVER_AT: 'your server company', SERVER_SITE: 'your server company\'s web site',   /* who the hub's server is rented from, and where the owner signs in to it: the owner's guide names them */
+  NODE_CARE: 'Once a year, run setup/server.sh from the newest copy of this system again. Your records stay.',   /* who keeps Node.js new, for the owner's guide */
+  SERVICE: 'dcpos-hub', CHANGE_KEY: 'bash /opt/dcpos/app/setup/change-key.sh',   /* the hub's name on its server · what changes a password there */
   TAX_BY_TICKET_FROM: '',                  /* leave it '': sales tax is added up ticket by ticket */
 
   /* The "Your rights" page on the time clock. Write your own words and check them against your state's law. */

@@ -1,7 +1,8 @@
 'use strict';
-const hlc = require('./hlc');
+const hlc = require('./hlc'), SHOP = require('./shop');
 const staffTimeM = require('./stafftime');
 const pricing = require('./pricing');
+const changewords = require('./changewords');
 const cents = function (c) { return '$' + ((Number(c) || 0) / 100).toFixed(2); };
 const FEED = 'v1-shadow', HUB = 'hub-services';
 const SKIP = { 'order.scanned': 1, 'order.unscanned': 1, 'order.started': 1, 'order.bay': 1, 'order.timesNoted': 1, 'order.voidNoted': 1, 'money.noted': 1, 'punch.row': 1, 'punch.ack': 1, 'punch.payVac': 1, 'till.row': 1, 'till.drawer': 1, 'inbox.delivery': 1, 'credit.earmarkMoved': 1 };
@@ -20,6 +21,14 @@ function redoRows(p, on, redoOn, who, saver) {
     if (l.redo === true && !redoOn[id]) { redoOn[id] = true; const ok = l.redoBy ? (name(l.redoBy) || l.redoByName || '') : '';
       rows.push({ type: 'Redo — no charge', detail: what + (l.redoWhy ? ' · ' + l.redoWhy : '') + ' · $0.00' + (ok && saver && ok !== saver ? ' · detailed by ' + saver : ''), emp: ok || null }); }
     else if (l.redo !== true && redoOn[id]) { delete redoOn[id]; rows.push({ type: 'Redo taken off', detail: what + ' · charged again ' + cents(l.cents) }); } });
+  return rows;
+}
+/* @detail @log @price @audit */
+function typedPriceRows(p, on, typedOn, who, saver) {
+  const rows = [], name = who || function () { return ''; };
+  (p.lines || []).forEach(function (l) { if (!l || !l.lineId) return; const id = String(l.lineId), what = on + (l.hsl ? ' · ' + l.hsl : '') + (l.desc ? ' · ' + l.desc : ''), had = typedOn[id];
+    if (l.typedBy) { if (had === l.baseCents) return; const ok = name(l.typedBy) || l.typedByName || ''; rows.push({ type: 'Price typed by hand', detail: what + ' · ' + cents(had == null ? l.typedWas : had) + ' → ' + cents(l.baseCents) + ' · ' + (l.typedWhy || '') + (ok && saver && ok !== saver ? ' · detailed by ' + saver : ''), emp: ok || null }); typedOn[id] = l.baseCents; }
+    else if (had != null) { delete typedOn[id]; rows.push({ type: 'Typed price taken off', detail: what + ' · ' + cents(had) + ' → ' + cents(l.baseCents != null ? l.baseCents : l.cents) }); } });
   return rows;
 }
 /* @assemble @log */
@@ -55,11 +64,24 @@ function twinTaken(tw, p) {
   return false;
 }
 /* @log @audit */
+/* @log @payroll @timeclock */
+function shiftMoveWords(at, e, p) {
+  const t = e.type, mine = t === 'clock.edit' || t === 'clock.void' || t === 'clock.manual', id = t === 'clock.manual' ? e.id : p.shiftId, was = mine ? at.of(p.empId || e.key, id) : null; at.add(e); if (!mine) return '';
+  const w = function (x) { const d = function (ms) { return require('./usdates').usWhen(ms, SHOP.TIMEZONE); }; return d(x.in) + ' → ' + (x.out ? d(x.out) : 'open'); };
+  const now = at.of(p.empId || e.key, id) || (p.in > 0 ? { in: p.in, out: p.out } : null); if (!now) return '';
+  return ' · ' + (was && t === 'clock.edit' ? w(was) + ' ⇒ ' : '') + w(now);
+}
+/* @log @order @fold */
+function lateOf(notes) { const m = Object.create(null); (notes || []).forEach(function (n) { if (n.kind === 'late-fix') m[n.eventId] = n.how; }); return m; }
+/* @log @order */
+function tooLateWords(how) { return how ? ' · too late: it ' + ({ 'was voided': 'was already voided', 'was picked up': 'was already picked up', 'became bags': 'was already in bags', 'went home in its bags': 'had already gone home in its bags' }[how] || how) + ', so the ticket stayed as it was' : ''; }
 /* @log @money @fact */
 function rowsOf(events, ctx) {
   ctx = ctx || {}; const who = ctx.staffName || function () { return ''; }, num = ctx.orderNo || function (id) { return id; }, ost = ctx.orderStore || function () { return null; }, cn = ctx.custName || function (id) { return id; };
   const out = [], lastHsl = Object.create(null), lastWfLoad = Object.create(null), lastWfLbs = Object.create(null);
+  const cw = changewords.make(), shiftAt = require('../aggregates/timeclock').shiftReader(), lateHow = ctx.late || {};
   const lastBy = Object.create(null);
+  const typedOn = Object.create(null);
   const redoOn = Object.create(null);
   const asmT = { bay: Object.create(null), cust: Object.create(null), lines: Object.create(null) };
   const inAt = Object.create(null), lastIn = Object.create(null), rowWas = Object.create(null);
@@ -70,7 +92,7 @@ function rowsOf(events, ctx) {
   const signLine = function (r) { r.row.detail = staffTimeM.signOffLine(r.name, Object.keys(r.ids).length, r.gate).detail; };
   const tw = doorTwins(events);
   (events || []).slice().sort(hlc.compareEvents).forEach(function (e) {
-    const p = e.payload || {}, t = e.type, endsV1 = endsV1Shift(e, p), isSign = t === 'punch.ack' && p.ackedAt > 0 && e.station !== FEED && e.station !== HUB; noteIn(t, p); const ar = asmRows(t, p, asmT); if (SKIP[t] && !endsV1 && !isSign && !ar.length) return;
+    const p = e.payload || {}, t = e.type, endsV1 = endsV1Shift(e, p), isSign = t === 'punch.ack' && p.ackedAt > 0 && e.station !== FEED && e.station !== HUB; noteIn(t, p); const late = tooLateWords(lateHow[e.id]), hours = shiftMoveWords(shiftAt, e, p), ar = asmRows(t, p, asmT); if (SKIP[t] && !endsV1 && !isSign && !ar.length) return;
     const ts = p.happenedAt || e.at || 0, src = e.station === FEED ? 'v1' : e.station === HUB ? 'hub' : 'v2';
     const door = src === 'hub' && t === 'audit.logged' && p.job === 'door';
     const emp = src === 'v1' ? 'v1' : src === 'hub' ? ((door && p.by) || 'hub (automatic)') : (who(e.actor) || p.by || '—');
@@ -87,6 +109,7 @@ function rowsOf(events, ctx) {
       lastHsl[p.orderId] = Object.assign({}, was, now);
       pieceDetailedRows(p, on, lastBy).forEach(function (r) { add(r.type, r.detail); out[out.length - 1].ts = r.ts || ts; });
       redoRows(p, on, redoOn, who, emp).forEach(function (r) { add(r.type, r.detail); if (r.emp) out[out.length - 1].emp = r.emp; });
+      typedPriceRows(p, on, typedOn, who, emp).forEach(function (r) { add(r.type, r.detail); if (r.emp) out[out.length - 1].emp = r.emp; });
       const wasL = lastWfLoad[p.orderId] || {}, nowL = {};
       (p.lines || []).forEach(function (l, i) { const key = l.lineId || ('#' + i); if (!l.wfLoad) return; nowL[key] = 1; if (!wasL[key]) add('Wash & Fold one-load', on + ' · ' + cents(l.baseCents != null ? l.baseCents : l.cents) + ' flat' + (l.wfNote ? ' · ' + l.wfNote : '')); });
       lastWfLoad[p.orderId] = nowL;
@@ -122,10 +145,10 @@ function rowsOf(events, ctx) {
       case 'order.refundDecided': return add(p.status === 'approved' ? 'Refund approved' : 'Refund request declined', on + ' · by ' + (p.by || ''));
       case 'order.refundPaid': return add('Refund completed', on + (p.cents ? ' ' + cents(p.cents) : ''));
       case 'order.refundDone': return add(p.disposition === 'redo' ? 'Redo created' : p.disposition === 'void' ? 'Refunded & voided' : 'Refund kept', on);
-      case 'order.promised': return add('Promise changed', on + ' → ' + (p.promise || '') + (p.was && p.was !== p.promise ? ' (was ' + p.was + ')' : ''));
+      case 'order.promised': return add('Promise changed', on + ' → ' + (p.promise || '') + (p.was && p.was !== p.promise ? ' (was ' + p.was + ')' : '') + (p.kept === true ? ' · kept as typed, though the shop’s rules move it' : ''));
       case 'order.noted': return add('Order note', on + ' · ' + String(p.note || '').slice(0, 120));
       case 'order.reminder': return add('Assembly reminder', on + ' · ' + String(p.text || '').slice(0, 120));
-      case 'order.reminderDone': return add('Assembly reminder done', on);
+      case 'order.reminderDone': if (p.removed === true) return add('Assembly reminder removed', on + ' · “' + (p.was || '') + '”'); if (p.text) return add('Assembly reminder changed', on + ' · “' + (p.was || '') + '” → “' + p.text + '”'); return add('Assembly reminder done', on);
       case 'order.unpaidReviewed': return add('PNP reviewed', on);
       case 'order.driverCounted': return p.note ? add('Delivery count mismatch', on + ' · driver counted ' + p.bags + ' bag(s) / ' + p.pieces + ' piece(s)' + (p.expBags != null ? '; system expected ' + p.expBags + ' / ' + p.expPieces : '') + ' — ' + p.note) : add('Delivery counted', on + ' · ' + p.bags + ' bag(s) / ' + p.pieces + ' piece(s)');
       case 'order.unpaidRelease': return add('Pickup not paid', on + ' ' + cents(p.cents) + ' · ' + (p.reason || '') + (p.initials ? ' · ' + p.initials : ''));
@@ -133,6 +156,7 @@ function rowsOf(events, ctx) {
       case 'order.pieceCleared': return add('Item issue cleared', on + ' · Piece ' + ((p.index | 0) + 1));
       case 'order.spotting': { const n = (p.lineIds || []).length; return add(p.on ? 'To spotting' : 'Done spotting', on + ' · ' + n + ' piece' + (n === 1 ? '' : 's') + (p.via ? ' · ' + p.via : '')); }
       case 'order.set': { const s = p.set || {}, ks = Object.keys(s);
+        const fixed = ticketWords(p); if (fixed) return add('Ticket changed', on + ' · ' + fixed + late);
         if (s.custId) return add('Order moved to customer', on + ' → ' + cn(s.custId));
         if (s.store) return add('Order moved store', on + ' → store ' + s.store);
         if (s.looseOk) return add('Loose end cleared', on + ' — marked known/intentional');
@@ -171,34 +195,36 @@ function rowsOf(events, ctx) {
         if ('noRushCharge' in s) add('Free-rush flag', cn(p.custId) + ' · ' + (s.noRushCharge ? 'on' : 'off'));
         const rest = Object.keys(s).filter(function (k) { return k !== 'isAccount' && k !== 'noRushCharge' && k !== 'routeRemindAt' && k !== 'routeYesAt'; });
         return rest.length ? add('Customer edited', cn(p.custId) + ' · ' + rest.join(', ')) : undefined; }
-      case 'customer.retired': return add(p.mergedInto ? 'Merged customer' : 'Deleted customer', cn(p.custId) + (p.mergedInto ? ' → ' + cn(p.mergedInto) : '') + (p.reason ? ' · ' + p.reason : ''));
+      case 'customer.retired': if (p.back === true) return add('Customer brought back', cn(p.custId) + (p.reason ? ' · ' + p.reason : '')); return add(p.mergedInto ? 'Merged customer' : 'Deleted customer', cn(p.custId) + (p.mergedInto ? ' → ' + cn(p.mergedInto) : '') + (p.reason ? ' · ' + p.reason : ''));
       /* @card — cards on file */
       case 'card.added': return add(p.via === 'link' ? 'Card added by text' : 'Card saved', cn(p.custId) + ' · ' + (p.brand || 'Card') + ' ····' + (p.last4 || '????') + (p.unverified ? ' · unverified' : ''));
       case 'card.removed': return add('Card removed', cn(p.custId) + (p.reason ? ' · ' + p.reason : ''));
       case 'card.defaulted': return add('Default card', cn(p.custId));
-      case 'card.edited': { const s = p.set || {};
+      case 'card.edited': { const s = p.set || {}; if (p.log && p.log.type) return add(p.log.type, cn(p.custId) + ' · ' + (p.log.detail || ''));
         if (s.declines) return add('Card on file declined', cn(p.custId) + (s.lastDeclineWhy ? ' · ' + s.lastDeclineWhy : ''));
         if (s.verifiedAt) return add('Card verified', cn(p.custId) + (s.verifiedBy ? ' · ' + s.verifiedBy : ''));
         return add('Card changed', cn(p.custId) + ' · ' + Object.keys(s).join(', ')); }
       case 'clock.in': { inAt[e.id] = p.at; lastIn[p.empId] = p.at; const g = signRow[p.empId + '|' + p.at]; if (g && !g.gate) { g.gate = true; signLine(g); } return add('Clock in', who(p.empId) || p.empId || ''); }
       case 'clock.out': add('Clock out', who(p.empId) || p.empId || ''); if (e.actor && e.actor !== p.empId) return; return longShift(add, p.empId, (p.shiftId && inAt[p.shiftId]) || lastIn[p.empId], p.at);
       case 'clock.autoclose': return add('⚠️ Long shift closed', who(p.empId) || p.empId || '');
-      case 'clock.edit': case 'clock.void': case 'clock.manual': return add('PAYROLL EDIT', (who(p.empId) || p.empId || '') + ' · ' + t.slice(6) + (p.reason ? ' · ' + p.reason : ''));
+      case 'clock.edit': case 'clock.void': case 'clock.manual': return add('PAYROLL EDIT', (who(p.empId) || p.empId || '') + ' · ' + (p.undo ? 'a voided shift brought back' : t.slice(6) + hours) + (p.reason ? ' · ' + p.reason : ''));
       case 'staff.refused': return add('Access denied', String(p.gate || '') + (p.empId ? ' · ' + (who(p.empId) || p.empId) : ''));
       case 'staff.signedIn': return add('Signed in', String(p.gate || ''));
       case 'batch.set': case 'batch.dayOpen': case 'supply.item': case 'supply.order': case 'supply.suppliers': return p.log && p.log.type ? add(p.log.type, p.log.detail || '') : undefined;
       case 'audit.noted': return add(String(p.type || ''), String(p.detail || ''));    
-      case 'employee.set': return add('Employee', (who(p.empId || p.id) || String(p.name || p.empId || '')) + (p.set && typeof p.set === 'object' && 'mainStore' in p.set ? ' · main store: ' + (p.set.mainStore ? 'store ' + p.set.mainStore : 'not set') + (p.set.mainStoreSince ? ' · from ' + p.set.mainStoreSince : p.refile === true ? ' · re-files every past shift' : ' · every shift') : ''));
-      case 'staff.roles': return add('Role perms', '');
-      case 'pricebook.item.set': return add('Price edited', String(p.name || p.itemId || ''));
+      case 'employee.set': if (p.log && p.log.type) return add(p.log.type, p.log.detail || '');
+        return add('Employee', (who(p.empId || p.id) || String(p.name || p.empId || '')) + (p.set && typeof p.set === 'object' && 'mainStore' in p.set ? ' · main store: ' + (p.set.mainStore ? 'store ' + p.set.mainStore : 'not set') + (p.set.mainStoreSince ? ' · from ' + p.set.mainStoreSince : p.refile === true ? ' · re-files every past shift' : ' · every shift') : ''));
+      case 'staff.roles': return add('Role perms', (p.log && p.log.detail) || '');
+      case 'pricebook.item.set': return add('Price edited', cw.item(p));
       case 'shelf.added': return add('Signs & forms', 'Put on the shelf: ' + String(p.title || '') + ' (' + String(p.name || '') + ')');
+      case 'shelf.retitled': return add('Signs & forms', 'Renamed: ' + (p.was ? '"' + p.was + '" ⇒ ' : '') + '"' + String(p.title || '') + '"');
       case 'shelf.removed': return add('Signs & forms', 'Taken off the shelf: ' + String(p.title || p.id || ''));
-      case 'pricebook.upcharge.set': return add('Upcharge edited', String(p.name || p.upId || ''));
-      case 'pricebook.store.set': return add('Store settings', String(p.name || p.storeId || ''));
+      case 'pricebook.upcharge.set': return add('Upcharge edited', cw.up(p));
+      case 'pricebook.store.set': return add('Store settings', cw.store(p));
       case 'pricebook.station.set': return add('Station store', String(p.station || '') + ' · ' + (p.store ? 'stands in store ' + p.store + (p.plant ? ' (the plant)' : '') : 'no store — its shifts go to each person\'s main store') + (p.since ? ' · from ' + p.since : p.refile === true ? ' · re-files every past shift' : ' · every shift'));
       case 'punch.store': return add('PAYROLL EDIT', (who(p.empId) || p.empId || '') + ' · shift moved to ' + (p.store ? 'store ' + p.store : 'the store its clock-in station or main store says'));
-      case 'pricebook.settings.set': if (p.log && p.log.type) return add(p.log.type, p.log.detail || '');
-        return add('Settings', Object.keys(p).filter(function (k) { return k !== 'src' && k !== 'log'; }).join(', '));
+      case 'pricebook.settings.set': { const said = cw.settings(p); if (p.log && p.log.type) return add(p.log.type, p.log.detail || '');
+        return add('Settings', said); }
       case 'text.broadcast': return add('Group text', (p.sent || 0) + '/' + (p.total || 0) + ' sent' + (p.queued ? ' · ' + p.queued + ' held for morning' : '') + ' · ' + (p.aud || ''));
       case 'text.held': if (p.combineUntil) return add('Text held', (p.kind || '') + ' · ' + cn(p.custId) + ' · held 2 minutes — one ready text for everything of theirs racked together');
         return add('Text held', (p.kind || '') + ' · quiet hours — goes after 8 AM');
@@ -225,10 +251,11 @@ function rowsOf(events, ctx) {
       case 'audit.card': return add(String(p.type || ''), String(p.detail || ''));   /* @card */
       case 'order.altBack': return add('Back from alterations', on + (p.via ? ' · ' + p.via : '') + (p.by ? ' · by ' + p.by : ''));
       case 'order.happyBagReminded': return add('Happy Bag reminder shown', on);
-      case 'timeoff.requested': return add('Time off requested', (who(p.empId) || p.empId || '') + ' · ' + (p.from || '') + (p.to && p.to !== p.from ? ' → ' + p.to : '') + (p.reason ? ' · ' + String(p.reason).slice(0, 80) : ''));
-      case 'timeoff.decided': return add(p.status === 'approved' ? 'Time off approved' : 'Time off denied', (p.by ? 'by ' + p.by : ''));
+      case 'timeoff.requested': return add(p.by ? 'Time off entered' : 'Time off requested', (who(p.empId) || p.empId || '') + ' · ' + (p.from || '') + (p.to && p.to !== p.from ? ' → ' + p.to : '') + (p.reason ? ' · ' + String(p.reason).slice(0, 80) : '') + (p.by ? ' · by ' + p.by : ''));
+      case 'timeoff.decided': if (p.log && p.log.type) return add(p.log.type, p.log.detail || '');
+        return add(p.status === 'approved' ? 'Time off approved' : 'Time off denied', (p.by ? 'by ' + p.by : ''));
       case 'timefix.requested': return add('Time fix requested', (who(p.empId) || p.empId || '') + (p.shiftId ? ' · a shift corrected' : ' · a missed shift added') + (p.reason ? ' · ' + String(p.reason).slice(0, 80) : ''));
-      case 'timefix.decided': return add(p.status === 'approved' ? 'Time fix approved' : 'Time fix denied', (p.by ? 'by ' + p.by : '') + (p.note ? ' · ' + String(p.note).slice(0, 80) : ''));
+      case 'timefix.decided': return add(p.status === 'approved' ? 'Time fix approved' : 'Time fix denied', (p.by ? 'by ' + p.by : '') + (p.note ? ' · ' + String(p.note) : ''));
       case 'dropbox.checkin': return add('Drop box check-in', 'store ' + (p.store || '?') + ' · ' + (p.bags || 0) + ' bag' + (p.bags === 1 ? '' : 's') + (p.first ? ' · ' + p.first : p.guest ? ' · a guest' : '') + (p.claim ? ' · claim ' + p.claim : ''));
       case 'dropbox.resolved': return add('Drop box drop logged in', String(p.id || '') + (p.by ? ' · by ' + p.by : ''));
       case 'inventory.count': return add('Rack count', 'store ' + (p.storeId || '?') + ' · ' + (p.found || 0) + ' of ' + (p.expected || 0) + ' found' + ((p.missing || []).length ? ' · ' + p.missing.length + ' missing' : '') + ((p.unexpected || []).length ? ' · ' + p.unexpected.length + ' not expected' : ''));
@@ -265,4 +292,15 @@ function logHold(c0, types) {
   };
   return h;
 }
-module.exports = { rowsOf: rowsOf, FEED: FEED, HUB: HUB, logHold: logHold };
+/* @log @order */
+function ticketWords(p) {
+  const s = (p && p.set) || {}, w = (p && p.was) || {}, out = [], home = function (x) { return x === 'route' ? 'on the delivery van' : 'collected at the counter'; };
+  if ('rush' in w) out.push(s.rush ? '⚡ Rush put on' : '⚡ Rush taken off');
+  if ('alterations' in w) out.push(s.alterations ? '✂ Alterations mark put on' : '✂ Alterations mark taken off');
+  if ('pieces' in w) out.push('pieces taken in ' + w.pieces + ' → ' + s.pieces);
+  if (Array.isArray(w.words)) (s.words || []).slice(0, 4).forEach(function (n, i) { const o = w.words[i] || {}; out.push('a piece’s words: ' + Object.keys(n).filter(function (k) { return k !== 'lineId'; }).map(function (k) { return '“' + (o[k] || 'nothing') + '” → “' + (n[k] || 'nothing') + '”'; }).join(', ')); });
+  if (Array.isArray(w.words) && (s.words || []).length > 4) out.push('and ' + (s.words.length - 4) + ' more pieces');
+  if ('fulfill' in w) out.push('goes home: ' + home(w.fulfill) + ' → ' + home(s.fulfill));
+  return out.join(' · ');
+}
+module.exports = { ticketWords: ticketWords, lateOf: lateOf, tooLateWords: tooLateWords, rowsOf: rowsOf, FEED: FEED, HUB: HUB, logHold: logHold };

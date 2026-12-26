@@ -177,14 +177,14 @@ function holidaysForYear(y){
   return [ {name:"New Year's Day",d:new Date(y,0,1)}, {name:"July 4th",d:new Date(y,6,4)}, {name:"Labor Day",d:nth(8,1,1)}, {name:"Thanksgiving",d:nth(10,4,4)}, {name:"Christmas",d:new Date(y,11,25)} ];
 }
 /* @payroll @timeclock @order — is the shop closed this date */
-function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear());
+function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear()); var op=(S().holidays||{}).open||[]; if(op.length){ var _oi=isoLocal(d); if(op.some(function(x){ return x&&x.date===_oi; })) hs=[]; }
   for(var i=0;i<hs.length;i++){ var h=hs[i]; if(h.d.getMonth()===mo && h.d.getDate()===da) return true; if(h.name==='Thanksgiving'){ var fri=new Date(h.d); fri.setDate(fri.getDate()+1); if(fri.getMonth()===mo && fri.getDate()===da) return true; } } return !!holidayClosedOn(d); }
 /* @order @store @settings */
 function holidayClosedOn(d){ var h=S().holidays, c=(h&&h.closed)||[], iso=isoLocal(new Date(d)); for(var i=0;i<c.length;i++){ if(c[i]&&c[i].date===iso) return c[i]; } return null; }
 /* @order @store @settings */
 function holidayDueFloor(iso,storeId,alt){ var h=S().holidays, r=(h&&h.due)||[], t=todayISO(), sid=String(storeId); for(var i=0;i<r.length;i++){ var x=r[i]; if(x && !x.alt===!alt && (x.stores||[]).map(String).indexOf(sid)>=0 && x.from<=t && t<=x.to && x.due>iso) iso=x.due; } return iso; }
 /* @route @order — the promise date for route work */
-function routePromise(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays||7)); var _f=holidayDueFloor(isoLocal(d),storeId); if(_f!==isoLocal(d)) d=new Date(_f+'T12:00:00'); while(d.getDay()!==3) d.setDate(d.getDate()+1); var _g=0; while(isClosedDay(d) && _g++<60) d.setDate(d.getDate()+7); return isoLocal(d); }
+function routePromise(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays==null?7:S().promiseDays)); var _f=holidayDueFloor(isoLocal(d),storeId); if(_f!==isoLocal(d)) d=new Date(_f+'T12:00:00'); while(d.getDay()!==3) d.setDate(d.getDate()+1); var _g=0; while(isClosedDay(d) && _g++<60) d.setDate(d.getDate()+7); return isoLocal(d); }
 /* @money @ar @account — who PAYS for this customer */
 function billCust(c){ if(!c) return c; if(c.billTo){ var p=cust(c.billTo); if(p && p.id!==c.id) return p; } return c; }
 /* @money @account — treat this customer as an account */
@@ -330,7 +330,7 @@ function removeRoute(name){
   go('route',{route:(S().routes&&S().routes[0])||''});
 }
 /* @route — adds a new route by name */
-function addRoute(){ askText({title:'🚚 New route', label:'Route name', required:true, ok:'Create'}, function(n){ if(n&&n.trim()){ S().routes=S().routes||[]; S().routes.push(n.trim()); S()._t=hlcNow(); routeChanged(); saveDB(); go('route',{route:n.trim()}); } }); }
+function addRoute(){ askText({title:'🚚 New route', label:'Route name', required:true, ok:'Create'}, function(n){ if(n&&n.trim()){ S().routes=S().routes||[]; if(S().routes.some(function(r){ return String(r||'').trim().toLowerCase()===n.trim().toLowerCase(); })){ toast('There is already a route named '+n.trim()); return; }   S().routes.push(n.trim()); S()._t=hlcNow(); logEvent('Route added', n.trim()); routeChanged(); saveDB(); go('route',{route:n.trim()}); } }); }
 /* @route — the next route day */
 function nextRouteWed(){ var d=new Date(); while(d.getDay()!==3) d.setDate(d.getDate()+1); return isoLocal(d); }
 /* @route — holds a customer's deliveries for next week's run instead of today, logged, and still records a bag picked up */
@@ -411,9 +411,9 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
   const os = (orders || []).map(function (o) { return v1Order(o, money); }), oById = Object.create(null); os.forEach(function (o) { oById[o.id] = o; });
   const DBv = { customers: cs, orders: os, ledger: v1Ledger(money), routeLog: (routeLog || []).slice() };
   const RF = ROUTE_FIELDS.concat(['mainStore']), snap = Object.create(null); cs.forEach(function (c) { if (!c) return; const o = {}; RF.forEach(function (f) { o[f] = c[f] == null ? null : c[f]; }); snap[c.id] = JSON.stringify(o); });
-  let logN = DBv.routeLog.length, routes0 = JSON.stringify(settings.routes || null); const da0 = Object.create(null); os.forEach(function (o) { da0[o.id] = o.deliverAfter || null; });
+  let routeLine = null, logN = DBv.routeLog.length, routes0 = JSON.stringify(settings.routes || null); const da0 = Object.create(null); os.forEach(function (o) { da0[o.id] = o.deliverAfter || null; });
   const saveDB = function () { const facts = [];
-    if (JSON.stringify(settings.routes || null) !== routes0 && Array.isArray(settings.routes)) { facts.push({ type: 'pricebook.settings.set', key: 'settings', payload: { routes: settings.routes.map(function (r) { return String(r).trim().slice(0, 60); }).filter(Boolean).slice(0, 20) } }); routes0 = JSON.stringify(settings.routes); }
+    if (JSON.stringify(settings.routes || null) !== routes0 && Array.isArray(settings.routes)) { facts.push({ type: 'pricebook.settings.set', key: 'settings', payload: { routes: settings.routes.map(function (r) { return String(r).trim().slice(0, 60); }).filter(Boolean).slice(0, 20) } }); if (routeLine) { facts[facts.length - 1].payload.log = routeLine; routeLine = null; }   routes0 = JSON.stringify(settings.routes); }
     cs.forEach(function (c) { if (!c) return; const o = {}; RF.forEach(function (f) { o[f] = c[f] == null ? null : c[f]; }); const now = JSON.stringify(o); if (now === snap[c.id]) return; const was = JSON.parse(snap[c.id]), set = {}; snap[c.id] = now;
       RF.forEach(function (f) { if (JSON.stringify(o[f]) === JSON.stringify(was[f])) return; if (f === 'mainStore') set.store = o[f] == null ? '' : String(o[f]); else if (f === 'stop') set.stop = Number(o[f]) || 0; else if (typeof was[f] === 'boolean' || typeof o[f] === 'boolean') set[f] = !!o[f]; else set[f] = o[f] == null ? '' : o[f]; });
       if (Object.keys(set).length) facts.push({ type: 'customer.edited', key: c.id, payload: { custId: c.id, set: set } }); });
@@ -421,9 +421,21 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
     DBv.routeLog.slice(logN).forEach(function (e) { const p = { type: e.type, custId: e.custId, route: e.route || '' }; if (e.orderId) p.orderId = e.orderId; facts.push({ type: 'route.logged', key: e.custId, payload: p }); }); logN = DBv.routeLog.length;
     if (facts.length && u.onSave) u.onSave(facts); };
   const k = kit({ S: function () { return settings; }, DB: DBv, cust: function (id) { return cById[id] || null; }, order: function (id) { return oById[id] || null; },
-    saveDB: saveDB, go: u.go, toast: u.toast, confirm: u.confirm, document: u.document, logEvent: u.logEvent, empName: u.empName, custName: u.custName, modal: u.modal, askText: u.askText, ownerGate: u.ownerGate });
+    saveDB: saveDB, go: u.go, toast: u.toast, confirm: u.confirm, document: u.document, logEvent: function (t, d) { if (/^Route (added|removed)$/.test(t)) routeLine = { type: t, detail: String(d || '').slice(0, 300) };     if (u.logEvent) u.logEvent.apply(null, arguments); }, empName: u.empName, custName: u.custName, modal: u.modal, askText: u.askText, ownerGate: u.ownerGate });
   k.custById = cById; k.orderById = oById; k.routes = (book && book.routes && book.routes.length) ? book.routes.slice() : [SHOP.ROUTE.name];
   const aR = k.addRoute, rR = k.removeRoute; k.addRoute = function () { if (!settings.routes) settings.routes = k.routes.slice(); return aR.apply(null, arguments); }; k.removeRoute = function () { if (!settings.routes) settings.routes = k.routes.slice(); return rR.apply(null, arguments); };
+  /* @route @customer @admin */
+  k.renameRoute = function (name) {
+    name = String(name || '').trim(); if (!name || !u.askText) return; if (!(u.ownerGate && u.ownerGate('🔒 Renaming a route is owner-only'))) return;
+    const on = function () { return cs.filter(function (c) { return c && String(c.route || '').trim() === name; }); }, say = u.toast || function () {};
+    u.askText({ title: '✏️ Rename "' + name + '"', message: on().length + ' customer' + (on().length === 1 ? '' : 's') + ' on it move to the new name with their stop numbers.', label: 'Route name', value: name, required: true, ok: 'Save the new name' }, function (t) {
+      const to = String(t || '').trim(), list = (settings.routes || k.routes).slice(); if (!to || to === name) return;
+      if (to.length > 60) { say('A route name is up to 60 letters. Nothing was changed.'); return; }
+      if (list.some(function (r) { return String(r).trim() !== name && String(r).trim().toLowerCase() === to.toLowerCase(); })) { say('There is already a route called "' + to + '". Nothing was changed.'); return; }
+      const who = on(); settings.routes = list.map(function (r) { return String(r).trim() === name ? to : r; }); who.forEach(function (c) { c.route = to; });
+      routeLine = { type: 'Route renamed', detail: name + ' ⇒ ' + to + ' · ' + who.length + ' customer' + (who.length === 1 ? '' : 's') + ' moved with it' }; saveDB(); routeLine = null;
+      say('✏️ The route is now "' + to + '"'); if (u.go) u.go('route', { route: to }); });
+  };
   return k;
 }
 module.exports = { kit: kit, kitFor: kitFor, v1Cust: v1Cust, v1Order: v1Order, v1Ledger: v1Ledger };

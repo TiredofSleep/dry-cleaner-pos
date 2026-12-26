@@ -41,13 +41,16 @@ function draftLine(l) {
   const x = { desc: l.desc == null ? 'Piece' : l.desc, baseCents: l.baseCents != null ? l.baseCents : (l.cents || 0), upcharges: (l.upcharges || []).map(function (u) { return Object.assign({}, u); }) };
   LINE_KEEP.forEach(function (k) { if (l[k] != null) x[k] = l[k]; });
   if (l.prefOff) x.prefOff = l.prefOff.slice(); if (l.issue) x.issue = Object.assign({}, l.issue);
-  redoKeep(l, x);
+  redoKeep(l, x); typedKeep(l, x);
   return x;
 }
 /* @detail @price */
 function redoKeep(l, out) { if (!l || l.redo !== true) return out; out.redo = true; const w = String(l.redoWhy == null ? '' : l.redoWhy).replace(/[<>]/g, '').trim().slice(0, 80); if (w) out.redoWhy = w;
   if (typeof l.redoBy === 'string' && l.redoBy) out.redoBy = l.redoBy.slice(0, 60); const bn = String(l.redoByName == null ? '' : l.redoByName).replace(/[<>]/g, '').trim().slice(0, 80); if (bn) out.redoByName = bn;
   return out; }
+/* @detail @price */
+function typedKeep(l, out) { if (!l || l.redo === true || typeof l.typedBy !== 'string' || !l.typedBy || !Number.isInteger(l.typedWas) || !String(l.typedWhy || '').trim()) return out;
+  out.typedBy = l.typedBy.slice(0, 60); out.typedWhy = String(l.typedWhy).trim().slice(0, 80); out.typedWas = l.typedWas; const n = String(l.typedByName == null ? '' : l.typedByName).trim().slice(0, 80); if (n) out.typedByName = n; return out; }
 /* @detail @price — an order as the fold holds it, back into the draft Detail reopens and assembly splits into bags */
 function draftFromOrder(o) {
   return { lines: ((o && o.lines) || []).map(draftLine),
@@ -70,7 +73,7 @@ function buildDetailed(draft, taxRate) {
     const ups = (l.upcharges || []).map(function (u) { const x = { name: String(u.name || 'Upcharge').slice(0, 80), cents: rd ? 0 : (Number(u.cents) || 0) }; if (u.upId) x.upId = String(u.upId); if (u.qty) x.qty = u.qty; if (u.reason) x.reason = String(u.reason).slice(0, 200); if (u.byPref) x.byPref = true; return x; });
     if (ups.length) out.upcharges = ups;
     LINE_KEEP.forEach(function (k) { if (l[k] != null && l[k] !== '') out[k] = l[k]; });
-    redoKeep(l, out);
+    redoKeep(l, out); typedKeep(l, out);
     if (l.prefOff && l.prefOff.length) out.prefOff = l.prefOff.slice(0, 20);
     if (l.issue && String(l.issue.note || '').trim()) { out.issue = { note: String(l.issue.note).slice(0, 300), done: !!l.issue.done }; if (l.issue.by) out.issue.by = String(l.issue.by).slice(0, 80); if (Number.isInteger(+l.issue.ts) && +l.issue.ts > 0) out.issue.ts = +l.issue.ts; }
     return out;

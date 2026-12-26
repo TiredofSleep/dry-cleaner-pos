@@ -58,11 +58,12 @@ registry.registerType('card.added', { creates: ['cardId'], aggregate: AGG, tier:
     for (let i = 0; i < ks.length; i++) { const bad = faceError(ks[i], p[ks[i]], false); if (bad) return bad; }
     return null; } });
 registry.registerType('card.edited', { aggregate: AGG, tier: 'immediate',
-  doc: 'A saved card\'s public face changed: verified by the bank, a refusal stamped, a billing ZIP… payload {custId, cardId, set: {field: value | null}, src?}. Only the fields named change; null clears one.',
+  doc: 'A saved card\'s public face changed: verified by the bank, a refusal stamped, a billing ZIP… payload {custId, cardId, set: {field: value | null}, src?, log? {type, detail}}. Only the fields named change; null clears one. A new exp is the one the hub charges with.',
   validate: function (p) {
     const b = baseError(p); if (b) return b;
     if (!p.set || typeof p.set !== 'object' || Array.isArray(p.set) || !Object.keys(p.set).length) return 'set names at least one field';
     const ks = Object.keys(p.set); for (let i = 0; i < ks.length; i++) { if (ks[i] === 'default') return 'the default card is chosen with card.defaulted'; const bad = faceError(ks[i], p.set[ks[i]], true); if (bad) return bad; }
+    if (p.log != null && !(typeof p.log === 'object' && isStr(p.log.type, 60) && isStr(p.log.detail, 300))) return 'log is the words for the Activity log';
     return null; } });
 registry.registerType('card.defaulted', { aggregate: AGG, tier: 'immediate',
   doc: 'This card becomes the customer\'s default (the one a charge uses); every other card of theirs is not. payload {custId, cardId, src?}.',
@@ -89,7 +90,7 @@ const INC = {
     }
     const c = byId.get(p.cardId);
     if (!c) { s.notes.push({ kind: 'orphan', eventId: e.id, why: 'a ' + e.type + ' names card ' + p.cardId + ' that this copy does not hold' }); return; }
-    if (e.type === 'card.edited') { const was = c.custId; Object.keys(p.set).forEach(function (k) { if (p.set[k] == null) delete c[k]; else c[k] = p.set[k]; }); if (c.custId !== was) { unfile(s, was, c); fileUnder(s, c); } return; }
+    if (e.type === 'card.edited') { const was = c.custId; Object.keys(p.set).forEach(function (k) { if (p.set[k] == null) delete c[k]; else c[k] = p.set[k]; }); if (p.set.exp) c.expAt = e.at;   if (c.custId !== was) { unfile(s, was, c); fileUnder(s, c); } return; }
     if (e.type === 'card.defaulted') { (s.ofCust.get(c.custId) || []).forEach(function (x) { if (x.custId === c.custId && !x.removed) x.default = (x.id === c.id); }); return; }
     if (e.type === 'card.removed') { c.removed = true; c.removedReason = p.reason; c.removedBy = p.by || ''; c.removedAt = e.at; c.default = false; }
   },

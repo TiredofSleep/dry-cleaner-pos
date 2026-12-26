@@ -35,7 +35,7 @@ function capsFor(o) {
     const k = String(station).slice(0, 64), what = KINDS[kind] || 'files', n = Math.max(0, Number(bytes) || 0), day = dayOf(nowFn());
     const mb = diskMB();
     if (mb != null && mb - n / 1048576 < floor) {
-      tell({ key: 'upload-disk:' + day, kind: 'disk', note: '💾 The hub refused a ' + (kind === 'photo' ? 'photo' : 'file') + ' from tablet ' + k + ': the server has ' + Math.round(mb) + ' MB of disk left, under the ' + floor + ' MB kept for the hub\'s own work. No photo or file is kept until space is freed — tell Claude.' });
+      tell({ key: 'upload-disk:' + day, kind: 'disk', note: '💾 The hub refused a ' + (kind === 'photo' ? 'photo' : 'file') + ' from tablet ' + k + ': the server has ' + Math.round(mb) + ' MB of disk left, under the ' + floor + ' MB kept for the hub\'s own work. No photo or file is kept until there is room again. The steps are below.' });
       return { ok: false, why: 'disk', error: 'Not saved: the hub\'s disk is nearly full, so it is keeping no new photos or files right now. Nothing was saved — tell the owner.' };
     }
     const x = mine(k);
@@ -60,7 +60,7 @@ function capsFor(o) {
   function logCheck(station, log) {
     const k = String(station).slice(0, 64), day = dayOf(nowFn()), what = LOGS[log] || 'log rows', mb = diskMB();
     if (mb != null && mb < floor) {
-      tell({ key: 'log-disk:' + day, kind: 'disk', note: '💾 The hub kept no ' + what + ' from tablet ' + k + ': the server has ' + Math.round(mb) + ' MB of disk left, under the ' + floor + ' MB kept for the hub\'s own work. No tablet trail, error or settings rows are kept until space is freed — tell Claude.' });
+      tell({ key: 'log-disk:' + day, kind: 'disk', note: '💾 The hub kept no ' + what + ' from tablet ' + k + ': the server has ' + Math.round(mb) + ' MB of disk left, under the ' + floor + ' MB kept for the hub\'s own work. No tablet trail, error or settings rows are kept until there is room again. The steps are below.' });
       return { ok: false, why: 'disk' };
     }
     const x = mine(k), had = x.logs[log] || 0;

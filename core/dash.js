@@ -31,7 +31,7 @@ function holidaysForYear(y){
   return [ {name:"New Year's Day",d:new Date(y,0,1)}, {name:"July 4th",d:new Date(y,6,4)}, {name:"Labor Day",d:nth(8,1,1)}, {name:"Thanksgiving",d:nth(10,4,4)}, {name:"Christmas",d:new Date(y,11,25)} ];
 }
 /* @payroll @timeclock @order — is the shop closed this date */
-function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear());
+function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear()); var op=(S().holidays||{}).open||[]; if(op.length){ var _oi=isoLocal(d); if(op.some(function(x){ return x&&x.date===_oi; })) hs=[]; }
   for(var i=0;i<hs.length;i++){ var h=hs[i]; if(h.d.getMonth()===mo && h.d.getDate()===da) return true; if(h.name==='Thanksgiving'){ var fri=new Date(h.d); fri.setDate(fri.getDate()+1); if(fri.getMonth()===mo && fri.getDate()===da) return true; } } return !!holidayClosedOn(d); }
 /* @order @store @settings */
 function holidayClosedOn(d){ var h=S().holidays, c=(h&&h.closed)||[], iso=isoLocal(new Date(d)); for(var i=0;i<c.length;i++){ if(c[i]&&c[i].date===iso) return c[i]; } return null; }
@@ -201,7 +201,7 @@ function v1DashOrder(o, money, numOf) {
 function kitFor(v, till, ctx) {
   const c0 = ctx || {}, book = v.pricebook || {}, numOf = Object.create(null); (v.orders || []).forEach(function (o) { numOf[o.id] = o.number; });
   const os = (v.orders || []).map(function (o) { return v1DashOrder(o, v.money, numOf); }).sort(byId), oById = Object.create(null); os.forEach(function (o) { oById[o.id] = o; });
-  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }), holidays: book.holidays || null };
+  const settings = { stores: Object.keys(book.stores || {}).map(function (id) { return adminM.v1Store(book.stores[id]); }), holidays: book.holidays || null, promiseDays: book.promiseDays };
   const k = kit({ DB: { orders: os, payments: reportsM.v1Payments(till, v.money, oById).slice().sort(byId), customers: (v.customers || []).map(function (c) { return routeM.v1Cust(c, v.money); }).filter(Boolean).sort(byId), prices: (book.items || []).map(function (i) { return { id: i.itemId, name: i.name }; }) },
     S: function () { return settings; }, window: c0.window, isOwner: c0.isOwner, can: c0.can, modal: c0.modal, backupBoxFace: c0.backupBoxFace });
   k.orderById = oById; return k;

@@ -62,6 +62,7 @@ function fieldError(k, v) {
   if (k === 'store') return isStr(String(v == null ? '' : v), 8) ? null : 'store names a store';
   if (k === 'stop') return (Number.isInteger(v) && v >= 0 && v <= 9999) ? null : 'stop is a whole number';
   if (k === 'phones') return phonesError(v);
+  if (k === 'textsOk') return (Array.isArray(v) && v.length <= 20 && v.every(function (d) { return typeof d === 'string' && /^\d{10}$/.test(d); })) ? null : 'textsOk lists ten-digit numbers';
   if (k === 'prefs') { if (!v || typeof v !== 'object' || Array.isArray(v)) return 'prefs is a set of preferences'; const ks = Object.keys(v); for (let i = 0; i < ks.length; i++) { if (PREF_KEYS.indexOf(ks[i]) < 0) return 'not a preference: ' + ks[i]; if (typeof v[ks[i]] !== 'string' || v[ks[i]].length > 60) return ks[i] + ' is a short word'; } return null; }
   if (k === 'reminders') return (Array.isArray(v) && v.length <= 20 && v.every(function (t) { return typeof t === 'string' && t.length > 0 && t.length <= 500; })) ? null : 'reminders is a list of short notes';
   if (k === 'phoneFix') return phoneFixError(v);
@@ -77,6 +78,7 @@ registry.registerType('customer.created', { creates: ['custId'], aggregate: AGG,
     if (!isStr(p.custId)) return 'custId is required';
     if (!isStr(String(p.first || '').trim(), 60) && !isStr(String(p.last || '').trim(), 60) && !isStr(String(p.business || '').trim(), 100)) return 'a customer needs a name or a business';
     if (p.src != null && !isStr(p.src, 120)) return 'src is a short provenance note';
+    if (p.textsOk != null) return 'textsOk is said by the owner, on a customer already on file';
     const keys = Object.keys(p).filter(function (k) { return k !== 'custId' && k !== 'src'; });
     for (let i = 0; i < keys.length; i++) { if (p[keys[i]] == null) continue; const bad = fieldError(keys[i], p[keys[i]]); if (bad) return bad; }
     return null; } });
@@ -88,8 +90,8 @@ registry.registerType('customer.edited', { aggregate: AGG, tier: 'immediate',
     if (logError(p.log)) return logError(p.log);
     const keys = Object.keys(p.set); for (let i = 0; i < keys.length; i++) { const bad = fieldError(keys[i], p.set[keys[i]]); if (bad) return bad; } return null; } });
 registry.registerType('customer.retired', { aggregate: AGG, tier: 'immediate',
-  doc: 'No longer active — never deleted. payload {custId, reason, mergedInto?}.',
-  validate: function (p) { if (!isStr(p.custId)) return 'custId is required'; if (!isStr(p.reason, 200)) return 'retiring needs a reason'; if (p.mergedInto != null && !isStr(p.mergedInto)) return 'mergedInto names a customer'; return null; } });
+  doc: 'No longer active — never deleted. payload {custId, reason, mergedInto?, back?}.',
+  validate: function (p) { if (!isStr(p.custId)) return 'custId is required'; if (!isStr(p.reason, 200)) return 'retiring needs a reason'; if (p.back != null && (p.back !== true || p.mergedInto != null)) return 'back is true, and never on a merge'; if (p.mergedInto != null && !isStr(p.mergedInto)) return 'mergedInto names a customer'; return null; } });
 
 const INC = {
   /* @customer @fold — no customer held yet, no note */
@@ -106,6 +108,7 @@ const INC = {
     const c = customers.get(p.custId);
     if (!c) { s.notes.push({ kind: 'orphan', eventId: e.id, why: 'a ' + e.type + ' names customer ' + p.custId + ' that this copy does not hold' }); return; }
     if (e.type === 'customer.edited') { Object.keys(p.set).forEach(function (k) { c[k] = k === 'stmts' ? stmtsFold(c.stmts, p.set[k], e) : JSON.parse(JSON.stringify(p.set[k])); }); return; }
+    if (e.type === 'customer.retired' && p.back === true) { if (c.retired && !c.mergedInto) { c.retired = false; delete c.retiredReason; } return; }
     if (e.type === 'customer.retired') { c.retired = true; c.retiredReason = p.reason; c.mergedInto = p.mergedInto || null; }
   },
   /* @customer @fold — every customer in the order first created, and the held notes, as fold() has always answered */

@@ -136,7 +136,7 @@ function cptCancel(store){
 let _cptInflight = {};
 /* @card @money — the terminal is armed only while the charge window's own connection lives */
 function cptLease(req, res, store, dev, ctx){
-  const me = { dev: dev || '', at: Date.now(), gone: false, done: false };
+  const me = { dev: dev || '', at: Date.now(), gone: false, done: false, over: res.__workEnd || null };
   if (ctx) { me.cid = String(ctx.cid || ''); me.orders = ctxOrders(ctx); }
   _cptInflight[String(store||'')] = me;
   try { req.socket.setKeepAlive(true, 5000); } catch (e) {}
@@ -151,7 +151,7 @@ function cptLease(req, res, store, dev, ctx){
   return me;
 }
 /* @card — the read is over */
-function cptLeaseSettle(store, me){ me.done = true; if (_cptInflight[String(store||'')] === me) delete _cptInflight[String(store||'')]; }
+function cptLeaseSettle(store, me){ me.done = true; if (me.gone && me.over) me.over();     if (_cptInflight[String(store||'')] === me) delete _cptInflight[String(store||'')]; }
 /* @card @money — the orders a counter's card read is paying */
 function ctxOrders(ctx){ const out = []; [ctx && ctx.orderId].concat(((ctx && ctx.parts) || []).map(function (p) { return p && p.orderId; })).forEach(function (id) { id = String(id || ''); if (id && out.indexOf(id) < 0) out.push(id); }); return out.slice(0, 50); }
 /* @card @money */

@@ -1,7 +1,7 @@
 'use strict';
 const SHOP = require('../core/shop');
 const STALL_MS = 2000, STALLS_TO_ALERT = 3, STALL_WINDOW = 10, DISK_LOW_MB = 500, DISK_WARN_MB = 1024, DEPLOY_WINDOW_MS = 30000, BOOT_SHARE = 0.6, GUARD_QUIET_MS = 60000;
-const URGENT_KINDS = ['backup-failing', 'offsite-failing', 'restore-check', 'disk-low', 'money-step', 'money-timer-late'];
+const URGENT_KINDS = ['backup-failing', 'offsite-failing', 'restore-check', 'disk-low', 'money-step', 'money-timer-late', 'work-cut-off'];
 
 /* @hub @clock — the shop's day */
 function dayOf(t) { return new Date(t == null ? Date.now() : t).toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }); }
@@ -42,11 +42,11 @@ function loopRead(h) {
 /* @hub @watchdog — the words for a stalled event loop */
 function sayLoop(n, windowN, w, stallMs) {
   return 'The hub froze for more than ' + Math.round(stallMs / 1000) + ' seconds at a time in ' + n + ' of the last ' + windowN + ' minutes (the longest: ' + (w.maxMs / 1000).toFixed(1) +
-    ' s). While it is frozen no tablet is answered — a card charge or a sync waits. It is working between the freezes. If it keeps happening, restart the hub tonight and tell Claude — something is holding it up.';
+    ' s). While it is frozen no tablet is answered — a card charge or a sync waits. It is working between the freezes. If it keeps happening, restart the hub tonight. The steps are below.';
 }
 /* @hub @watchdog @storage — the words for a filling disk */
 function sayDisk(mb, low) {
-  if (low) return 'The server the hub runs on has only ' + mb + ' MB of disk left. When it runs out the hub can no longer save new work (the tablets keep it until it can) and the backups stop. A person must free space today — tell Claude now.';
+  if (low) return 'The server the hub runs on has only ' + mb + ' MB of disk left. When it runs out the hub can no longer save new work (the tablets keep it until it can) and the backups stop. It needs more room today. The steps are below.';
   return 'The server the hub runs on has ' + mb + ' MB of disk left. Nothing is wrong yet; it is said early so there is time to free space before the backups or the hub run out.';
 }
 /* @hub @watchdog — the words for a timer that stopped running */
@@ -54,17 +54,17 @@ function sayTimer(name, x) {
   const mins = x.last ? Math.round((Date.now() - x.last) / 60000) : null, ev = Number(x.every) || 0;
   const often = !ev ? '' : ev < 60000 ? Math.round(ev / 1000) + ' seconds' : ev === 60000 ? 'minute' : Math.round(ev / 60000) + ' minutes';
   return 'The hub\'s timer for ' + (x.what || name) + ' has not run ' + (mins != null ? 'for ' + mins + ' minutes' : 'since the hub started') + (often ? ' (it should run every ' + often + ')' : '') + '.' +
-    (x.money ? ' It is one of the money checks — until it runs again nobody is warned of what it watches.' : '') + ' Restarting the hub starts it again; tell Claude it stopped.';
+    (x.money ? ' It is one of the money checks — until it runs again nobody is warned of what it watches.' : '') + ' Restarting the hub starts it again. The steps are below.';
 }
 /* @hub @deploy — the words for a slow start */
 function sayBoot(b) {
   return 'The hub took ' + (b.ms / 1000).toFixed(1) + ' seconds to start (from its start until it answered). A deploy waits only ' + Math.round(b.windowMs / 1000) + ' seconds for a new build before it puts the old one back — this start used over ' +
-    Math.round(b.share * 100) + '% of that. It is working now, but if starts keep getting slower a deploy will fail. Tell Claude.';
+    Math.round(b.share * 100) + '% of that. It is working now, but if starts keep getting slower a new version of the app could not be put in. The steps are below.';
 }
 /* @hub @error — the words for an error nothing caught */
 function sayFault(kind, e, more) {
   return (kind === 'uncaught' ? 'The hub hit an error nothing was there to catch' : 'A step of the hub failed with nobody waiting for its answer') + ' (' + scrub(e) + ')' + (more ? ' — and ' + more + ' more like it in the minute before' : '') +
-    '. It kept running and every tablet is still answered, but that step did not finish. If this count keeps climbing, tell Claude (journalctl -u dcpos-hub -n 50).';
+    '. It kept running and every tablet is still answered, but that step did not finish. If this count keeps climbing, restart the hub tonight. The steps are below.';
 }
 
 /* @hub @watchdog @deploy — THE START, MEASURED */

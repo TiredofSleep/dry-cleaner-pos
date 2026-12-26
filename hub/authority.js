@@ -11,7 +11,7 @@ const TRUSTED = ['v1-shadow', 'hub-services'];
 const HUB_ONLY = ['inbox.optout', 'inbox.optin', 'inbox.delivery', 'inbox.request', 'inbox.feedback', 'text.held', 'text.released', 'dropbox.checkin', 'punch.payVac'];
 HUB_ONLY.push('order.archived');
 const SELF_FIELDS = ['pin', 'printSlip', 'lang'];
-const PAY_FIELDS = ['rate', 'vacAnnual'];
+const PAY_FIELDS = ['rate', 'vacAnnual', 'holUsed'];
 
 /* @permission @owner — only an owner */
 function ownerOnly(p, who) { return rules.isOwner(who) ? null : 'only an owner may (' + who.name + ' is not)'; }
@@ -24,10 +24,17 @@ function employeeRule(p, who, staff) {
   const s = (p.set && typeof p.set === 'object') ? p.set : {}, ks = Object.keys(s), target = staff.byId.get(p.empId) || null;
   if (s.role === 'owner' || (target && target.role === 'owner')) return rules.isOwner(who) ? null : 'only an owner makes or changes an owner';
   if (('mainStore' in s || 'mainStoreSince' in s) && !rules.isOwner(who)) return 'only an owner sets the store a person mainly works at (' + who.name + ' is not) — nothing was saved';
+  if ((p.rates || 'holUsed' in s) && !rules.can(who, 'payroll', staff.rolePerms)) return who.name + ' does not have "payroll" — a pay rate from a day and holiday hours are payroll edits, so nothing was saved';
   if (p.empId === who.id && ks.length && ks.every(function (k) { return SELF_FIELDS.indexOf(k) >= 0; })) return null;
   if (rules.can(who, 'employees', staff.rolePerms)) return null;
   if (ks.some(function (k) { return PAY_FIELDS.indexOf(k) >= 0; }) && rules.can(who, 'payroll', staff.rolePerms)) return null;
   return who.name + ' does not have "employees"';
+}
+/* @permission @owner */
+function rolesRule(p, who, staff) {
+  const no = needs('employees')(p, who, staff); if (no || rules.isOwner(who)) return no;
+  const has = function (rp, r) { return rules.rolePerms(rp, r).indexOf('reset') >= 0; };
+  return ['manager', 'staff'].some(function (r) { return has(p.rolePerms, r) !== has(staff.rolePerms, r); }) ? 'only an owner gives or takes the right to reset data (' + who.name + ' is not) — nothing was saved' : null;
 }
 const REFUND_TYPES = { 'order.refundRequested': 1, 'order.refundDecided': 1, 'order.refundPaid': 1, 'order.refundDone': 1, 'payment.refunded': 1, 'charge.adjusted': 1 };
 const REFUNDED = 'refunded — ', REMOVED = 'Removed from A/R — ';
@@ -79,14 +86,14 @@ function adjustRule(p, who, staff, refunds) {
   if (why.indexOf(REMOVED) === 0) return (ownerApproved(r, staff) && r.voidDone && !r.removed) ? null : 'only an owner takes an order off what a customer owes (the counter may, once, when voiding an order after a refund the owner approved)';
   return 'only an owner writes off, credits or corrects what a customer owes (' + who.name + ' is not)';
 }
-const RULES = { 'employee.set': employeeRule, 'staff.roles': needs('employees'), 'credit.issued': ownerOnly, 'credit.removed': ownerOnly,
+const RULES = { 'employee.set': employeeRule, 'staff.roles': rolesRule  , 'credit.issued': ownerOnly, 'credit.removed': ownerOnly,
   'clock.manual': needs('payroll'), 'clock.edit': needs('payroll'), 'clock.void': needs('payroll'), 'punch.row': selfOrPayroll, 'clock.in': selfOrPayroll, 'clock.out': selfOrPayroll,
   'order.refundDecided': ownerOnly, 'payment.refunded': refundRule, 'payment.voided': ownerOnly, 'charge.adjusted': adjustRule };
 RULES['order.redoSet'] = ownerOnly; RULES['order.redoDecided'] = ownerOnly;
-RULES['timefix.requested'] = selfOrPayroll; RULES['timefix.decided'] = needs('payroll');
+RULES['timefix.requested'] = selfOrPayroll; RULES['timefix.decided'] = needs('payroll'); RULES['timeoff.decided'] = needs('employees');    
 RULES['card.removed'] = needs('admin');
 RULES['pricebook.station.set'] = ownerOnly; RULES['punch.store'] = needs('payroll');
-RULES['shelf.added'] = needs('admin'); RULES['shelf.removed'] = needs('admin');
+RULES['shelf.added'] = needs('admin'); RULES['shelf.removed'] = needs('admin'); RULES['shelf.retitled'] = needs('admin');
 const BAG_UNDO = 'Bag pickup removed';
 /* @permission @order @refund @owner */
 function voidRule(p, who, staff, refunds) {
@@ -151,13 +158,17 @@ function settingsRuledWhen(p) { return rules.setsSavedAddress(p) || rules.settin
 function custMoveRule(p, who, staff) { return rules.can(who, 'customers', staff.rolePerms) ? null : 'a ticket is moved to another customer only by someone with the "customers" right (👤 Change customer asks it) — ' + who.name + ' does not have it, so nothing was changed (a manager or the owner moves it)'; }
 RULES['order.set'] = custMoveRule;
 const RULED_WHEN = { 'pricebook.settings.set': settingsRuledWhen };
+RULES['order.promised'] = needs(detailedit.KEEP_DATE_NEEDS); RULED_WHEN['order.promised'] = function (p) { return !!p && p.kept === true; };
+RULES['customer.edited'] = ownerOnly; RULED_WHEN['customer.edited'] = rules.saysTakesTexts;
 RULED_WHEN['order.set'] = rules.setsTicketCustomer;
+/* @money @hub @settings */
+function cashRuleSaid(readers) { try { const b = readers && readers.view('pricebook'); return b && b.cashRound != null ? b.cashRound : null; } catch (e) { return null; } }
 const ROUND_LOOK = 400;
 /* @permission @money @hub */
-function roundingWhy(e, master, staged) {
+function roundingWhy(e, master, staged, saidRule) {
   const p = e.payload || {}, c = Number(p.cents) || 0, $ = function (x) { return '$' + (x / 100).toFixed(2); };
   const w = /^Cash rounding — the Common Cents Act: \$(\d+)\.(\d\d) owed, \$(\d+)\.(\d\d) taken in cash$/.exec(String(p.reason || ''));
-  const owed = w ? Number(w[1]) * 100 + Number(w[2]) : 0, took = w ? Number(w[3]) * 100 + Number(w[4]) : 0, law = moneyM.cashRound(owed);
+  const owed = w ? Number(w[1]) * 100 + Number(w[2]) : 0, took = w ? Number(w[3]) * 100 + Number(w[4]) : 0, law = (saidRule == null ? moneyM.cashRound : moneyM.cashLaw)(owed);
   if (!w || !(took > 0) || law.payCents !== took || law.roundCents !== -c) return 'a cash rounding of ' + c + '¢ must say what was owed and the cash taken, as the Common Cents Act rounds it' + (w ? ' (' + $(owed) + ' owed is ' + $(law.payCents) + ' in cash, not ' + $(took) + ' and ' + c + '¢)' : '');
   let sum = 0;
   const look = function (x) {
@@ -244,16 +255,37 @@ function redoAllWhy(o, p) {
   return null;
 }
 /* @permission @detail @price @hub */
-function redoGuard(o, lines, staff) {
+function redoGuard(o, lines, staff, seen) {
   if (!staff || !staff.employees.length) return null;
   const was = Object.create(null); ((o && o.lines) || []).forEach(function (l) { if (l && l.lineId && l.redo === true) was[l.lineId] = String(l.redoBy || ''); });
   for (let i = 0; i < (lines || []).length; i++) {
     const l = lines[i]; if (!l || l.redo !== true || (l.lineId && was[l.lineId] != null && was[l.lineId] === String(l.redoBy || ''))) continue;
     const what = 'piece ' + (i + 1) + (l.desc ? ' (' + String(l.desc).slice(0, 40) + ')' : ''), who = typeof l.redoBy === 'string' ? (staff.byId.get(l.redoBy) || null) : null;
-    if (!who || who.active === false) return what + ': a Redo — no charge must name the manager or owner who approved it, an active employee';
-    const no = needs(detailedit.REDO_NEEDS)({}, who, staff); if (no) return what + ': a Redo — no charge is approved by a manager or the owner — ' + no;
+    const no = !who || who.active === false ? what + ': a Redo — no charge must name the manager or owner who approved it, an active employee' : needs(detailedit.REDO_NEEDS)({}, who, staff);
+    if (no && !(seen && seen(l, function (y) { return y.redo === true && String(y.redoBy || '') === String(l.redoBy || ''); }))) return no.indexOf(what) === 0 ? no : what + ': a Redo — no charge is approved by a manager or the owner — ' + no;
   }
   return null;
+}
+/* @permission @detail @price @money @hub */
+function typedGuard(o, lines, staff, mo, seen) {
+  if (!staff || !staff.employees.length) return null;
+  const key = function (l) { return String(l.typedBy) + '|' + l.baseCents + '|' + l.typedWas; }, was = Object.create(null); ((o && o.lines) || []).forEach(function (l) { if (l && l.lineId && l.typedBy) was[l.lineId] = key(l); });
+  for (let i = 0; i < (lines || []).length; i++) {
+    const l = lines[i]; if (!l || !l.typedBy || (l.lineId && was[l.lineId] === key(l))) continue;
+    const what = 'piece ' + (i + 1) + (l.desc ? ' (' + String(l.desc).slice(0, 40) + ')' : ''), who = typeof l.typedBy === 'string' ? (staff.byId.get(l.typedBy) || null) : null;
+    const no = !who || who.active === false ? what + ': a price typed by hand must name the person who allowed it, an active employee' : needs(detailedit.TYPED_NEEDS)({}, who, staff);
+    if (no && !(seen && seen(l, function (y) { return !!y.typedBy && key(y) === key(l); }))) return no.indexOf(what) === 0 ? no : what + ': a price typed by hand needs the prices right — ' + no;
+    if (mo && ['paid', 'deposit', 'credit', 'drawn', 'forgiven'].some(function (f) { return (Number(mo[f]) || 0) > 0; })) return what + ': money is already on this ticket, so a price is not typed on it — take it off with a discount, or give a store credit';
+  }
+  return null;
+}
+/* @permission @detail @split @hub */
+function seenOn(readers, o) {
+  return function (l, same) {
+    if (!o || !o.custId || !l || !l.lineId) return false; const by = ordersById(readers), all = by ? by.values() : ((readers && readers.live && readers.live('orders')) || {}).orders || [];
+    for (const x of all) if (x.custId === o.custId && x.id !== o.id && !x.voided && (x.lines || []).some(function (y) { return y && y.lineId === l.lineId && same(y); })) return true;
+    return false;
+  };
 }
 /* @order @detail @hub */
 function carriesDetail(o) { return !!o && ((o.lines || []).length > 0 || (o.status != null && o.status !== 'received')); }
@@ -350,7 +382,7 @@ function creditUseWhy(e, readers, staged, bundle) {
 }
 /* @hub @watchdog @money */
 function guardFault(e, err) {
-  return { key: 'guard-fault:' + e.id, kind: 'guard-fault', station: e.station, note: '⚠ The hub could not run its money check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — it was admitted unchecked. Look at that ticket on Activity, and tell Claude.' };
+  return { key: 'guard-fault:' + e.id, kind: 'guard-fault', station: e.station, note: '⚠ The hub could not run its money check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — it was admitted unchecked. Look at that ticket\'s money on Activity. The steps are below.' };
 }
 const TWIN_FIELDS = ['first', 'last', 'business', 'isBusiness', 'phones'];
 /* @customer @hub — the twin check's own memo */
@@ -384,7 +416,7 @@ function twinTold(e, readers, bundle, staged, m, masterLen) {
   const near = new Set(); [now, after].forEach(function (c) { if (c) custAgg.twinPhones(c).forEach(function (d) { (m.byPhone.get(d) || []).forEach(function (i) { near.add(i); }); }); });
   m.touched.forEach(function (c, i) { near.add(i); });
   const list = Array.from(near).map(card).filter(Boolean);
-  const leaving = ((bundle && Array.isArray(bundle.events)) ? bundle.events : []).filter(function (x) { return x && x.type === 'customer.retired' && x.payload && typeof x.payload.custId === 'string'; }).map(function (x) { return x.payload.custId; });
+  const leaving = ((bundle && Array.isArray(bundle.events)) ? bundle.events : []).filter(function (x) { return x && x.type === 'customer.retired' && x.payload && x.payload.back !== true   && typeof x.payload.custId === 'string'; }).map(function (x) { return x.payload.custId; });
   const made = custAgg.twinsMade(list, now, after, p.custId).filter(function (x) { return leaving.indexOf(x.id) < 0; }); if (!made.length) return null;
   const nm = function (c) { const n = ((c.first || '') + ' ' + (c.last || '')).trim(); return (c.isBusiness && String(c.business || '').trim()) ? String(c.business).trim() + (n ? ' (' + n + ')' : '') : (n || '(no name)'); };
   return { key: 'customer-twin:' + e.id, kind: 'customer-twin', station: e.station,
@@ -395,6 +427,8 @@ function reofferJudged(e, why) {
   return { key: 'reoffer-judged:' + e.id, kind: 'reoffer-judged', station: e.station, note: '↩ ' + e.station + ' re-offered a ' + e.type + ' the hub had lost (it was restored), and the ticket has moved on since: ' + why + '. It was admitted again as first sent — check that ticket\'s total.' };
 }
 
+/* @timeclock @employee @hub */
+function latePunch(e, who) { const p = e.payload || {}, off = who && who.active === false ? Number(who.offAt) : 0; return (e.type === 'clock.in' || e.type === 'clock.out') && off > 0 && e.actor === p.empId && who.id === p.empId && Number(p.at) <= off && Number(e.at) <= off; }
 /* @permission @hub — one fact judged against a staff fold */
 function judge(e, staff, ctx) {
   if (TRUSTED.indexOf(e.station) >= 0) return null;
@@ -438,7 +472,9 @@ function judgeFor(o) {
   /* @permission @order @money @hub */
   const detailWhy = function (e, master, staged, readers) {
     const p = e.payload || {};
-    if ((p.lines || []).some(function (l) { return l && l.redo === true; })) { const rg = redoGuard(orderAfter(orderNow(readers, p.orderId), p.orderId, staged) || bagStaged(staged, p.orderId), p.lines, staffNow(master, staged)); if (rg) return rg; }
+    if ((p.lines || []).some(function (l) { return l && l.redo === true; })) { const r0 = orderAfter(orderNow(readers, p.orderId), p.orderId, staged) || bagStaged(staged, p.orderId), rg = redoGuard(r0, p.lines, staffNow(master, staged), seenOn(readers, r0)); if (rg) return rg; }
+    if (!p.record && (p.lines || []).some(function (l) { return l && l.typedBy; })) { const t0 = orderAfter(orderNow(readers, p.orderId), p.orderId, staged) || bagStaged(staged, p.orderId), kin = t0 && t0.parentId ? moneyOn(readers, t0.parentId, staged) : null, own = moneyOn(readers, p.orderId, staged); if (kin) ['paid', 'deposit', 'credit', 'drawn', 'forgiven'].forEach(function (f) { if (Number(kin[f]) > 0) own[f] = (Number(own[f]) || 0) + Number(kin[f]); });
+      const tg = typedGuard(t0, p.lines, staffNow(master, staged), own, seenOn(readers, t0)); if (tg) return tg; }
     if (!p.record && !p.splitParent) { const rw = redoAllWhy(orderAfter(orderNow(readers, p.orderId), p.orderId, staged), p); if (rw) return rw; }
     if (p.record || p.splitParent) return null;
     const live = orderNow(readers, p.orderId); if (!p.setFix && !(live && live.status === 'pickedup') && !(staged || []).some(function (x) { return x.type === 'order.pickedup' && x.payload && x.payload.orderId === p.orderId; })) return null;
@@ -449,7 +485,8 @@ function judgeFor(o) {
   /* @permission @detail @hub */
   const personWhy = function (e, master, staged, readers) {
     const p = e.payload || {}, staff = staffNow(master, staged);
-    if ((p.lines || []).some(function (l) { return l && l.redo === true; })) { const base = orderAfter(orderNow(readers, p.orderId), p.orderId, staged), rg = redoGuard(base ? base : bagStaged(staged, p.orderId), p.lines, staff); if (rg) return rg; }
+    if ((p.lines || []).some(function (l) { return l && l.redo === true; })) { const base = orderAfter(orderNow(readers, p.orderId), p.orderId, staged), rg = redoGuard(base ? base : bagStaged(staged, p.orderId), p.lines, staff, seenOn(readers, base)); if (rg) return rg; }
+    if ((p.lines || []).some(function (l) { return l && l.typedBy; })) { const t0 = orderAfter(orderNow(readers, p.orderId), p.orderId, staged) || bagStaged(staged, p.orderId), tg = typedGuard(t0, p.lines, staff, null, seenOn(readers, t0)); if (tg) return tg; }
     if (p.setFix && !p.record && !p.splitParent && staff && staff.employees.length) {
       const who = e.actor ? (staff.byId.get(e.actor) || null) : null;
       if (!who || who.active === false) return 'a re-price must name the person who chose it, an active employee';
@@ -489,7 +526,7 @@ function judgeFor(o) {
       if (dw && bundle && bundle.lost > 0) return { alert: reofferJudged(e, dw) };
       if (dw) return dw;
     }
-    const rw = (e.type === 'charge.adjusted' && e.payload && e.payload.kind === 'rounding') ? roundingWhy(e, master, staged) : null;
+    const rw = (e.type === 'charge.adjusted' && e.payload && e.payload.kind === 'rounding') ? roundingWhy(e, master, staged, cashRuleSaid(readers)) : null;
     if (e.type === 'charge.adjusted' && e.payload && e.payload.kind === 'rounding' && !rw) return null;
     if (readers && e.type === 'credit.used') { let cw = null; try { cw = creditUseWhy(e, readers, staged, bundle); } catch (err) { return { alert: guardFault(e, err) }; } if (cw) return cw; }
     if (e.type === 'order.voided') { let bu = false; try { bu = bagUndoOk(e, readers, staged, master); } catch (err) { return { alert: guardFault(e, err) }; } if (bu) return null; }
@@ -497,6 +534,8 @@ function judgeFor(o) {
     const staff = staffNow(master, staged), ctx = { refunds: refundLookup(refunds, staged) };
     if (grantCheck) { ctx.check = grantCheck; ctx.grants = bundle && bundle.grants; }
     if (readers && Object.prototype.hasOwnProperty.call(BOARD_WORDS, e.type)) ctx.board = boardCtx(readers, staged, scopeOf);
+    const lw = (e.type === 'clock.in' || e.type === 'clock.out') && e.actor ? staff.byId.get(e.actor) || null : null;
+    if (latePunch(e, lw)) return { alert: { key: 'late-punch:' + e.id, kind: 'late-punch', station: e.station, note: '⏰ ' + lw.name + ' clocked ' + (e.type === 'clock.in' ? 'in' : 'out') + ' at ' + new Date(e.payload.at).toLocaleString('en-US', { timeZone: SHOP.TIMEZONE, month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' on ' + e.station + ', which had no internet then, and their PIN was switched off before it came back. It is on their time now. If you had already typed those hours in, look at that day under Payroll → Time entries.' } };
     const why = judge(e, staff, ctx);
     if (rw) return why ? rw + ' — so it is judged as a write-off: ' + why : null;
     if (why || !CHANGES[e.type] || (bundle && bundle.lost > 0)) return why;
@@ -521,5 +560,5 @@ function repriceWhy(q, master, readers, staffFold) {
 }
 
 module.exports = { judgeFor: judgeFor, judge: judge, TRUSTED: TRUSTED, HUB_ONLY: HUB_ONLY, RULES: Object.keys(RULES), refundsIndex: refundsIndex, refundLookup: refundLookup,
-  refundRule: refundRule, ownerOnly: ownerOnly, setFixGuard: setFixGuard, pickedGuard: pickedGuard, voidedMoney: voidedMoney, repriceWhy: repriceWhy, redoGuard: redoGuard,
+  refundRule: refundRule, ownerOnly: ownerOnly, setFixGuard: setFixGuard, pickedGuard: pickedGuard, voidedMoney: voidedMoney, repriceWhy: repriceWhy, redoGuard: redoGuard, typedGuard: typedGuard,
   BOARD_WORDS: BOARD_WORDS, boardCtx: boardCtx };

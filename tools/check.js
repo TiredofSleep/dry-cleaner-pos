@@ -19,7 +19,7 @@ async function day(dir) {
   try {
     const post = async function (where, body, admin) { const r = await fetch(srv.url + where, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, admin ? { 'x-dcpos-admin': KEY } : {}), body: JSON.stringify(body) }); return r.json(); };
     for (const p of ['/station/', '/station/app.js', '/station/v2.bundle.js', '/station/style.css', '/track.html', '/card.html', '/pay.html']) {
-      const r = await fetch(srv.url + p), t = await r.text(); if (r.status !== 200 || /\[\[[A-Z]/.test(t)) say(false, p + ' answers ' + r.status + (r.status === 200 ? ' with a blank not filled in' : ''));
+      const r = await fetch(srv.url + p), t = await r.text(); if (r.status !== 200 || /\[\[(js:|json:)?[A-Z][A-Z0-9_]+\]\]/.test(t)) say(false, p + ' answers ' + r.status + (r.status === 200 ? ' with a blank not filled in' : ''));
     }
     const page = await (await fetch(srv.url + '/station/')).text(); say(page.indexOf(SHOP.SHORT) >= 0 || page.indexOf(SHOP.NAME) >= 0, 'the pages open and carry the shop\'s name (' + SHOP.NAME + ')');
     const desk = await post('/v2/admin/enroll', { station: 'first-setup', by: 'check' }, true), code = await post('/v2/setup-code', { token: desk.token, by: 'check' }, true), mine = await post('/v2/setup-claim', { code: code.code, device: 'Counter1', station: 'Counter1' });

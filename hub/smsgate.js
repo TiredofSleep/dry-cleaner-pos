@@ -1,9 +1,10 @@
 'use strict';
 function kit(env) {
-  var TW = env.TW, LINETYPE = env.LINETYPE || {}, https = env.https || require('https'), twSend = env.twSend, isOptedOut = env.isOptedOut, last10 = env.last10;
+  var saysOk = env.saysOk || function () { return false; }, TW = env.TW, LINETYPE = env.LINETYPE || {}, https = env.https || require('https'), twSend = env.twSend, isOptedOut = env.isOptedOut, last10 = env.last10;
 /* @sms */
 function twLookup(to){ return new Promise(function(resolve){
   const ph = last10(to); if (!ph) { resolve(null); return; }
+  if (saysOk(ph)) { resolve('mobile'); return; }
   if (LINETYPE[ph]) { resolve(LINETYPE[ph]); return; }
   if (!TW.sid || !TW.token) { resolve(null); return; }
   const opts = { method:'GET', host:'lookups.twilio.com', path:'/v2/PhoneNumbers/'+encodeURIComponent('+1'+ph)+'?Fields=line_type_intelligence',
@@ -29,7 +30,7 @@ function last10(x) { return String(x || '').replace(/[^0-9]/g, '').slice(-10); }
 /* @sms @switch @hub */
 function gateFor(o) {
   const LINETYPE = {};
-  const k = kit({ TW: { sid: o.sms.sid, token: o.sms.token }, LINETYPE: LINETYPE, https: o.https, last10: last10,
+  const k = kit({ TW: { sid: o.sms.sid, token: o.sms.token }, LINETYPE: LINETYPE, https: o.https, last10: last10, saysOk: o.saysOk,
     twSend: function (to, body) { return o.twSend('+1' + last10(to), body); },
     isOptedOut: function (to) { const oo = o.optout() || {}; return !!oo[last10(to)]; } });
   return {

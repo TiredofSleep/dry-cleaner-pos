@@ -49,6 +49,7 @@ function supRemoveItem(id){ var it=(DB.supplies||[]).find(function(x){return x.i
   saveDB(); logEvent('Supply item removed', it.name+' ('+(it.supplier||'')+')'); toast('✕ '+it.name+' removed'); go('admin',{tab:'supplies'}); }
 /* @supplies — bring a removed item back onto the ordering list */
 function supRestoreItem(id){ var it=(DB.supplies||[]).find(function(x){return x.id===id;}); if(!it) return;
+  if((S().suppliers||[]).length && !(S().suppliers||[]).some(function(x){ return x.name===it.supplier; })) it.supplier=S().suppliers[0].name;
   delete it.gone; it._t=hlcNow(); saveDB(); logEvent('Supply item restored', it.name); toast('↩ '+it.name+' restored'); go('admin',{tab:'supplies'}); }
 /* @supplies — set an item's par */
 function supSetPar(id,v){ var it=(DB.supplies||[]).find(function(x){return x.id===id;}); if(it){ it.par=Math.max(0,Number(v)||0); it._t=hlcNow(); saveDB(); } }
@@ -57,7 +58,25 @@ function supBump(id,d){ var o=supOrderState(); o[id]=Math.max(0,(o[id]||0)+d); v
 /* @supplies — move an item to another supplier, landing at the bottom of that list */
 function supSetSupplier(id,v){ var it=(DB.supplies||[]).find(function(x){return x.id===id;}); if(it){ var dest=supNormalize(v); it.supplier=v; it.sort=dest.length; it._t=hlcNow(); saveDB(); go('admin',{tab:'supplies'}); } }
 /* @supplies — set the number a supplier's orders are texted to */
-function supSetPhone(i,v){ if(S().suppliers&&S().suppliers[i]){ S().suppliers[i].phone=(v||'').replace(/[^0-9]/g,''); S()._t=hlcNow(); saveDB(); } }
+function supSetPhone(i,v){ var sp=(S().suppliers||[])[i]; if(!sp) return; var n=(v||'').replace(/[^0-9]/g,'').replace(/^1(?=[0-9]{10}$)/,''), was=sp.phone||''; if(n===was) return;
+  if(n&&n.length!==10){ toast('A text number is ten digits. '+sp.name+' still has '+(was?fmtPhone(was):'none')); return; }
+  sp.phone=n; S()._t=hlcNow(); saveDB(); logEvent('Supplier text number', sp.name+': '+(was?fmtPhone(was):'none')+' ⇒ '+(n?fmtPhone(n):'none')); }
+/* @supplies @admin */
+function supTaken(nm,i){ return (S().suppliers||[]).some(function(x,k){ return k!==i && String(x.name||'').trim().toLowerCase()===nm.toLowerCase(); }); }
+/* @supplies @admin */
+function supAddSupplier(){ askText({title:'➕ Add a supplier', label:'Supplier name', required:true, ok:'Add this supplier'}, function(nm){ nm=(nm||'').trim(); if(!nm) return;
+  if(nm.length>80){ toast('A supplier name is up to 80 letters. Nothing was added.'); return; } if(supTaken(nm,-1)){ toast(nm+' is already on the list'); return; } if((S().suppliers||[]).length>=30){ toast('The list holds 30 suppliers. Take one off first.'); return; }
+  S().suppliers=S().suppliers||[]; S().suppliers.push({name:nm,phone:''}); S()._t=hlcNow(); saveDB(); logEvent('Supplier added', nm); toast('➕ '+nm+' added. Set its text number, then add its items.'); go('admin',{tab:'supplies'}); }); }
+/* @supplies @admin */
+function supRenameSupplier(i){ var sp=(S().suppliers||[])[i]; if(!sp) return; askText({title:'✏️ Rename supplier', label:'Supplier name', value:sp.name||'', required:true, ok:'Save the new name'}, function(nm){ nm=(nm||'').trim(); if(!nm||nm===sp.name) return;
+  if(nm.length>80){ toast('A supplier name is up to 80 letters. Nothing was changed.'); return; } if(supTaken(nm,i)){ toast(nm+' is already on the list'); return; }
+  var was=sp.name, mine=(DB.supplies||[]).filter(function(x){ return x && x.supplier===was; }); mine.forEach(function(x){ x.supplier=nm; x._t=hlcNow(); }); sp.name=nm; S()._t=hlcNow(); saveDB();
+  var live=mine.filter(function(x){ return !x.gone; }).length; logEvent('Supplier renamed', was+' ⇒ '+nm+' · '+live+' item'+(live===1?'':'s')+' moved with it'); toast('✏️ '+nm); go('admin',{tab:'supplies'}); }); }
+/* @supplies @admin */
+function supRetireSupplier(i){ var sp=(S().suppliers||[])[i]; if(!sp) return; var n=supSorted(sp.name).length;
+  if(n){ toast(sp.name+' still has '+n+' item'+(n===1?'':'s')+'. Move them to another supplier or remove them first.'); return; } if((S().suppliers||[]).length<2){ toast('The list needs at least one supplier. Rename this one instead.'); return; }
+  if(!confirm('Take '+sp.name+' off the supplier list? Its past orders stay on file, and you can add it again later.')) return;
+  S().suppliers.splice(i,1); S()._t=hlcNow(); saveDB(); logEvent('Supplier taken off', sp.name+(sp.phone?' · '+fmtPhone(sp.phone):'')); toast('✕ '+sp.name+' is off the list'); go('admin',{tab:'supplies'}); }
 /* @supplies — clear the order being built */
 function supClear(){ state.supplyOrder={}; go('admin',{tab:'supplies'}); }
 /* @supplies — the order text for one supplier */
@@ -69,8 +88,8 @@ function adminSupplies(){
   var h='<div class="row between"><h2 style="margin:0">🧴 Supplies Ordering</h2><button class="back" onclick="supClear()">Clear order</button></div>';
   h+='<p class="help">Tap <b>+</b> and <b>&minus;</b> to set how many to order, then <b>Text order</b> sends the list to that supplier. Set each supplier&rsquo;s text number below; move an item to the other supplier with the dropdown.</p>';
   h+='<div class="panel" style="margin:8px 0"><b>Supplier text numbers</b><div class="grid2" style="margin-top:6px">';
-  sups.forEach(function(sp,i){ h+='<div><label>'+esc(sp.name)+'</label><input value="'+esc(sp.phone||'')+'" placeholder="text number" onchange="supSetPhone('+i+',this.value)"></div>'; });
-  h+='</div></div>';
+  sups.forEach(function(sp,i){ h+='<div><label>'+esc(sp.name)+' <button class="back" style="padding:1px 6px;font-size:12px" title="Rename this supplier" onclick="supRenameSupplier('+i+')">✏️ Rename</button> <button class="back" style="padding:1px 6px;font-size:12px" title="Take this supplier off the list" onclick="supRetireSupplier('+i+')">✕ Take off</button></label><input value="'+esc(sp.phone||'')+'" placeholder="text number" onchange="supSetPhone('+i+',this.value)"></div>'; });
+  h+='</div><button class="back" style="margin-top:8px" onclick="supAddSupplier()">➕ Add a supplier</button></div>';
   h+=supplyOrderHistoryHtml();
   sups.forEach(function(sp,si){
     var items=supSorted(sp.name);
@@ -185,7 +204,7 @@ function supplyOrderSend(si){ var sp=(S().suppliers||[])[si]; if(!sp) return; va
 
 /* @render — the Close footer almost every dialog ends with—one definition, so they cannot drift apart by a few pixels the way eight hand-written copies had */
 function rowClose(label){ return '<div class="row end"><button class="btn" onclick="closeModal()">'+(label||'Close')+'</button></div>'; }
-  return { adminSupplies: adminSupplies, supMove: supMove, supAddItem: supAddItem, supRenameItem: supRenameItem, supRemoveItem: supRemoveItem, supRestoreItem: supRestoreItem, supSetPar: supSetPar, supBump: supBump, supSetSupplier: supSetSupplier, supSetPhone: supSetPhone, supClear: supClear, supOrderText: supOrderText, textSupplyOrder: textSupplyOrder, supplyOrderResend: supplyOrderResend, supplyOrderResendGo: supplyOrderResendGo, supplyOrderView: supplyOrderView, supplyOrderSend: supplyOrderSend, supOrderState: supOrderState };
+  return { adminSupplies: adminSupplies, supMove: supMove, supAddItem: supAddItem, supRenameItem: supRenameItem, supRemoveItem: supRemoveItem, supRestoreItem: supRestoreItem, supSetPar: supSetPar, supBump: supBump, supSetSupplier: supSetSupplier, supSetPhone: supSetPhone, supAddSupplier: supAddSupplier, supRenameSupplier: supRenameSupplier, supRetireSupplier: supRetireSupplier, supClear: supClear, supOrderText: supOrderText, textSupplyOrder: textSupplyOrder, supplyOrderResend: supplyOrderResend, supplyOrderResendGo: supplyOrderResendGo, supplyOrderView: supplyOrderView, supplyOrderSend: supplyOrderSend, supOrderState: supOrderState };
 }
 const activityM = require('./activity');
 /* @supplies @log */

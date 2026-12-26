@@ -32,7 +32,15 @@ function roundingBad(p, kind) {
 }
 /* @money @drawer */
 function cashRound(cents) {
-  const c = Math.round(Number(cents) || 0); if (!(c > 0) || !SHOP.CASH_ROUND) return { payCents: Math.max(0, c), roundCents: 0 };
+  const said = cashSaid ? cashSaid() : null; if (!(said == null ? SHOP.CASH_ROUND : said)) return { payCents: Math.max(0, Math.round(Number(cents) || 0)), roundCents: 0 };
+  return cashLaw(cents);
+}
+let cashSaid = null;
+/* @money @drawer @settings */
+function cashRule(fn) { cashSaid = typeof fn === 'function' ? fn : null; }
+/* @money @drawer */
+function cashLaw(cents) {
+  const c = Math.round(Number(cents) || 0); if (!(c > 0)) return { payCents: Math.max(0, c), roundCents: 0 };
   const d = c % 5, pay = d <= 2 ? c - d : c + (5 - d);
   return { payCents: pay, roundCents: pay - c };
 }
@@ -821,4 +829,4 @@ function working(mv, ov) {
   WORK_MEMO.set(mv, { map: map, rev: ov.archivedRev, ov: map ? null : ov, out: out });
   return out;
 }
-module.exports = { cashRound: cashRound, cashRoundSale: cashRoundSale, cashTendered: cashTendered  , changeWords: changeWords  , cashTake: cashTake, cashFinish: cashFinish, cashRoundFacts: cashRoundFacts, cashRoundings: cashRoundings, isRounding: isRounding, drawerCarry: drawerCarry  , CASH_ROUND: CASH_ROUND  , fold: fold, balanceOf: balanceOf, cpPaymentsOf: cpPaymentsOf, attachWhy: attachWhy  , ledgerTillRows: ledgerTillRows  , detectConflicts: detectConflicts, describe: describe, payRows: payRows, payRowOnBook: payRowOnBook, oneChargeFacts: oneChargeFacts, working: working, drawerExpected: drawerExpected, AGG: AGG, MAX_CENTS: MAX_CENTS, DOUBLE_WINDOW_MS: DOUBLE_WINDOW_MS };
+module.exports = { cashRound: cashRound, cashLaw: cashLaw, cashRule: cashRule  , cashRoundSale: cashRoundSale, cashTendered: cashTendered  , changeWords: changeWords  , cashTake: cashTake, cashFinish: cashFinish, cashRoundFacts: cashRoundFacts, cashRoundings: cashRoundings, isRounding: isRounding, drawerCarry: drawerCarry  , CASH_ROUND: CASH_ROUND  , fold: fold, balanceOf: balanceOf, cpPaymentsOf: cpPaymentsOf, attachWhy: attachWhy  , ledgerTillRows: ledgerTillRows  , detectConflicts: detectConflicts, describe: describe, payRows: payRows, payRowOnBook: payRowOnBook, oneChargeFacts: oneChargeFacts, working: working, drawerExpected: drawerExpected, AGG: AGG, MAX_CENTS: MAX_CENTS, DOUBLE_WINDOW_MS: DOUBLE_WINDOW_MS };

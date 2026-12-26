@@ -93,9 +93,9 @@ function computeTotals(o){
 /* @sms — what the ready text names */
 function smsReadyTotal(cid){ var os=DB.orders.filter(function(o){ return o.customerId===cid && ['Ready','Racked'].indexOf(o.status)>=0; }); var t=0,ap=0; os.forEach(function(o){ t+=computeTotals(o).total; ap+=(o.creditApplied||0); }); return { count:os.length, total:Math.max(0,Math.round((t-ap)*100)/100) }; }
 /* @sms @render — the ready text's words */
-function smsReadyBody(c, info){ var _g=smsGreetName(c); var nm=_g?(' '+_g):''; return SHOP.NAME+': Good news'+nm+', your order is ready for pickup! Your total is '+money(info.total)+'. Thank you!'; }
-var ROUTE_REMIND_BODY='Sending love from '+SHOP.NAME+'.  We are picking up and delivering again tomorrow.  Will you have a bag out for us?';
-var ROUTE_ALWAYS_BODY='Sending love from '+SHOP.NAME+'.  We will be there tomorrow.  Let us know if you don\'t want us to come by.';
+function smsReadyBody(c, info){ var _w=TW.own(S(),'ready'); if(_w) return TW.fill(_w,{name:smsGreetName(c),total:money(info.total)});   var _g=smsGreetName(c); var nm=_g?(' '+_g):''; return SHOP.NAME+': Good news'+nm+', your order is ready for pickup! Your total is '+money(info.total)+'. Thank you!'; }
+var ROUTE_REMIND_BODY=TW.own(S(),'route')||'Sending love from '+SHOP.NAME+'.  We are picking up and delivering again tomorrow.  Will you have a bag out for us?';
+var ROUTE_ALWAYS_BODY=TW.own(S(),'always')||'Sending love from '+SHOP.NAME+'.  We will be there tomorrow.  Let us know if you don\'t want us to come by.';
 /* @customer — is this record a place of business—an identity question, deliberately not a billing flag */
 function custIsBiz(c){ return !!(c && (c.isBusiness || String(c.business||'').trim())); }
 /* @route @sms — text every textable route customer the owner's reminder, once per route week each */
@@ -110,13 +110,14 @@ function routeReminderRun(wed){
     if((Date.now()-(+c.routeRemindAt||0)) < 3*86400000){ seen[num]=1; skipped++; return; }
     seen[num]=1;
     c.routeRemindAt=Date.now(); c._t=hlcNow();
-    if(custNotify(c,'routeremind', (alwaysNum[num]?ROUTE_ALWAYS_BODY:ROUTE_REMIND_BODY), {custId:c.id, quiet:true}).sent) sent++;
+    if(custNotify(c,'routeremind', TW.fill(alwaysNum[num]?ROUTE_ALWAYS_BODY:ROUTE_REMIND_BODY,{name:smsGreetName(c)}), {custId:c.id, quiet:true}).sent) sent++;
   });
   saveDB(); logEvent('Route reminder texts', sent+' sent for '+wed+(skipped?(' · '+skipped+' already reminded'):''));
 }
   return { custIsBiz: custIsBiz, money: money, smsGreetName: smsGreetName, smsCfg: smsCfg, smsToNum: smsToNum, smsCanText: smsCanText, custNotify: custNotify, readyHold: readyHold, dropRoot: dropRoot, smsReadyTotal: smsReadyTotal, smsReadyBody: smsReadyBody, routeReminderRun: routeReminderRun, orderIsRoute: orderIsRoute, ROUTE_REMIND_BODY: ROUTE_REMIND_BODY, ROUTE_ALWAYS_BODY: ROUTE_ALWAYS_BODY };
 }
 const SHOP = require('./shop');
+const TW = require('./textwords');
 /* @sms @customer */
 function textableNums(c, first) { const out = [first], seen = Object.create(null), d10 = function (x) { return String(x || '').replace(/\D/g, '').slice(-10); }; seen[d10(first)] = 1; if (!c || c.noText) return out;
   (c.phones || []).forEach(function (ph) { const k = d10(ph && ph.number); if (k && !seen[k] && ph.text !== false && ph.type !== 'landline') { seen[k] = 1; out.push(ph.number); } }); return out; }
@@ -142,6 +143,7 @@ function v1OrderFull(o, money) {
 function kitFor(book, orders, customers, money, smsCfgSaved, logEvent) {
   const settings = { stores: Object.keys((book && book.stores) || {}).map(function (k) { const s = book.stores[k]; return { id: Number(s.storeId), name: s.name, tax: s.taxRate }; }) };
   if (smsCfgSaved || (book && book.sms)) settings.sms = JSON.parse(JSON.stringify(smsCfgSaved || book.sms));
+  if (book && book.textWords) settings.textWords = book.textWords;
   const cs = (customers || []).map(v1CustFull), byId = Object.create(null); cs.forEach(function (c) { byId[c.id] = c; });
   const sent = [];
   const k = kit({ S: function () { return settings; }, DB: { orders: (orders || []).map(function (o) { return v1OrderFull(o, money); }), customers: cs }, cust: function (id) { return byId[id] || null; },

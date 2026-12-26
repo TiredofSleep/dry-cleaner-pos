@@ -19,8 +19,8 @@ registry.registerType('clock.autoclose', { aggregate: AGG, tier: 'immediate', do
 registry.registerType('clock.edit',      { aggregate: AGG, tier: 'immediate', doc: 'A manager corrected a shift. payload {empId, shiftId, in?, out?}. Authority: resolves, never disputes. Must name its shift. Times are real times.',
   validate: function (p) { return vEmp(p) || ((typeof p.shiftId === 'string' && p.shiftId) ? null : 'an edit must name its shift') || ((p.in == null || realTime(p.in)) ? null : 'in must be a real time') || ((p.out == null || realTime(p.out)) ? null : 'out must be a real time'); } });
 
-registry.registerType('clock.void',      { aggregate: AGG, tier: 'immediate', doc: 'A manager voided a shift: it stays on the record, marked, and never pays. payload {empId, shiftId, reason?}.',
-  validate: function (p) { return vEmp(p) || ((typeof p.shiftId === 'string' && p.shiftId) ? null : 'a void must name its shift'); } });
+registry.registerType('clock.void',      { aggregate: AGG, tier: 'immediate', doc: 'A manager voided a shift: it stays on the record, marked, and never pays. payload {empId, shiftId, reason?, undo?}.',
+  validate: function (p) { return vEmp(p) || ((typeof p.shiftId === 'string' && p.shiftId) ? null : 'a void must name its shift') || (p.undo == null || p.undo === true ? null : 'undo is true') || (p.undo && !(typeof p.reason === 'string' && p.reason.trim()) ? 'a shift brought back says why' : null); } });
 registry.registerType('clock.manual',    { aggregate: AGG, tier: 'immediate', doc: 'A manager added a shift the clock missed. payload {empId, in, out}. A closed shift of its own.',
   validate: function (p) { return vEmp(p) || ((realTime(p.in) && realTime(p.out) && p.out > p.in) ? null : 'in and out are real times, out after in'); } });
 
@@ -59,6 +59,7 @@ function keepFact(X, e, q) {
   const f = X.fx, p = e.payload || {}, h = e.hlc, plain = !!h && typeof h === 'object' && Object.keys(h).join() === 't,c,id';
   f.q.push(q); f.id.push(e.id); f.ty.push(CLOCK_TYPES.indexOf(e.type)); f.at.push(p.at); f.sid.push(p.shiftId); f.pin.push(p.in); f.pout.push(p.out); f.rs.push(p.reason);
   f.st.push(e.station); f.ac.push(e.actor); f.ht.push(plain ? h.t : null); f.hc.push(plain ? h.c : null); f.hi.push(plain ? h.id : h);
+  if (e.type === 'clock.void' && p.undo === true) (f.un || (f.un = Object.create(null)))[f.id.length - 1] = 1;
   return f.id.length - 1;
 }
 /* @timeclock @fold @fact — a kept fact as the fold's rules read it */
@@ -69,8 +70,10 @@ function factOf(X, k) {
 }
 /* @timeclock @fold — an employee's shifts that are open now, in the order they were made */
 function openOf(X) { const l = X.openBy; let w = 0; for (let r = 0; r < l.length; r++) if (l[r].status === 'open') l[w++] = l[r]; l.length = w; return l; }
+/* @timeclock @fold */
+function takenBack(X, k) { return !!(X.fx.un && X.fx.un[k]); }
 /* @timeclock @fold — has a void read so far named this shift? */
-function voidedSoFar(X, sh) { for (let i = 0; i < X.voids.length; i++) if (X.byIn.get(X.fx.sid[X.voids[i]]) === sh) return true; return false; }
+function voidedSoFar(X, sh) { for (let i = X.voids.length - 1; i >= 0; i--) if (X.byIn.get(X.fx.sid[X.voids[i]]) === sh) return !takenBack(X, X.voids[i]); return false; }
 /* @timeclock @fold — a new shift, filed under its employee with the fact that made it, and */
 function fileShift(s, X, sh, cx) {
   X.shifts.push(sh); if (sh.status === 'open') X.openBy.push(sh); X.byIn.set(sh.id, sh); X.seqOf.set(sh.id, cx.seq); cx.touched.add(sh.id);
@@ -228,14 +231,14 @@ function ovApply(X, ov, e, o, when) {
 /* @timeclock @fold — the employee's share of the answer after a fact */
 function answer(s, X, touched, full) {
   const f = X.fx, voidOf = new Map();
-  X.voids.forEach(function (k) { const t = X.byIn.get(f.sid[k]); if (t) voidOf.set(t.id, k); });
+  X.voids.forEach(function (k) { const t = X.byIn.get(f.sid[k]); if (!t) return; if (takenBack(X, k)) voidOf.delete(t.id); else voidOf.set(t.id, k); });
   const redo = new Set(full ? X.seqOf.keys() : touched);
   if (!full) { voidOf.forEach(function (k, id) { if (X.voidOf.get(id) !== k) redo.add(id); }); X.voidOf.forEach(function (k, id) { if (!voidOf.has(id)) redo.add(id); }); }
   X.voidOf = voidOf;
   const o = { open: X.open ? X.open.id : null, t: X.open ? [0, 0, X.openAt] : null };
   if (X.open && voidOf.has(X.open.id)) {
     let cur = X.open; const gone = new Set();
-    for (let i = 0; i < X.voids.length; i++) { const k = X.voids[i], T = X.byIn.get(f.sid[k]); if (!T) continue; gone.add(T);
+    for (let i = 0; i < X.voids.length; i++) { const k = X.voids[i], T = X.byIn.get(f.sid[k]); if (!T) continue; if (takenBack(X, k)) { gone.delete(T); continue; } gone.add(T);
       if (cur !== T) continue;
       const rest = X.openBy.filter(function (x) { return x.status === 'open' && !gone.has(x); });
       if (!rest.length) { cur = null; o.t = null; break; }
@@ -322,6 +325,12 @@ const INC = {
 };
 /* @timeclock @fold — the shifts from every punch in the one order */
 function fold(events) { return incfold.foldVia(INC, events, AGG); }
+/* @timeclock @fold @log */
+function shiftReader() {
+  const s = INC.init();
+  return { add: function (e) { if (INC.accepts(e)) INC.step(s, e); },
+    of: function (emp, id) { const X = s.emps.get(emp), raw = X && X.byIn.get(id); if (!raw) return null; const d = s.all[placeOf(s, X.seqOf.get(raw.id))]; return { in: d.in, out: d.out }; } };
+}
 /* @timeclock — the id of the shift an employee has open now, or null when they are off the clock */
 function openShiftId(projection, emp) { const s = projection && projection.open && projection.open[emp]; return s ? s.id : null; }
 /* @timeclock @store — the first moment of a "since" day */
@@ -393,4 +402,4 @@ function detectConflicts(events) {
 registry.registerAggregate(AGG, { fold: fold, inc: INC, detectConflicts: detectConflicts,
   doc: 'Punches are facts; a shift is an IN and every close ever applied to it. A close names its in (opener or extra tap) and can never precede the in it closes; a second in is an extra tap only if nothing closes the open shift before it (closes ahead in the order are applied first); an unplaceable close is an orphan. A human punch outranks an autoclose regardless of order; equal ranks are broken by the one order. Two human punches with different times = disputed (both kept, later current, hub alerts); a manager edit resolves; out-before-in and overlapping shifts are invalid; 16h+ shifts and 12h-late taps are suspect; a human orphan the day moved past is alerted.' });
 
-module.exports = { fold: fold, detectConflicts: detectConflicts, openShiftId: openShiftId, shiftStore: shiftStore, storeByName: storeByName, plantByName: plantByName, plantHomeAt: plantHomeAt, mainOf: mainOf, storeRules: storeRules, storeInForce: storeInForce, AGG: AGG, RANK: RANK, LONG_SHIFT_MS: LONG_SHIFT_MS, LATE_TAP_MS: LATE_TAP_MS, ORPHAN_GRACE_MS: ORPHAN_GRACE_MS, TAP_WINDOW_MS: TAP_WINDOW_MS };
+module.exports = { fold: fold, shiftReader: shiftReader, detectConflicts: detectConflicts, openShiftId: openShiftId, shiftStore: shiftStore, storeByName: storeByName, plantByName: plantByName, plantHomeAt: plantHomeAt, mainOf: mainOf, storeRules: storeRules, storeInForce: storeInForce, AGG: AGG, RANK: RANK, LONG_SHIFT_MS: LONG_SHIFT_MS, LATE_TAP_MS: LATE_TAP_MS, ORPHAN_GRACE_MS: ORPHAN_GRACE_MS, TAP_WINDOW_MS: TAP_WINDOW_MS };

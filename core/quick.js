@@ -13,7 +13,7 @@ function holidaysForYear(y){
   return [ {name:"New Year's Day",d:new Date(y,0,1)}, {name:"July 4th",d:new Date(y,6,4)}, {name:"Labor Day",d:nth(8,1,1)}, {name:"Thanksgiving",d:nth(10,4,4)}, {name:"Christmas",d:new Date(y,11,25)} ];
 }
 /* @payroll @timeclock @order — is the shop closed this date */
-function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear());
+function isClosedDay(d){ d=new Date(d); var mo=d.getMonth(),da=d.getDate(); var hs=holidaysForYear(d.getFullYear()); var op=(S().holidays||{}).open||[]; if(op.length){ var _oi=isoLocal(d); if(op.some(function(x){ return x&&x.date===_oi; })) hs=[]; }
   for(var i=0;i<hs.length;i++){ var h=hs[i]; if(h.d.getMonth()===mo && h.d.getDate()===da) return true; if(h.name==='Thanksgiving'){ var fri=new Date(h.d); fri.setDate(fri.getDate()+1); if(fri.getMonth()===mo && fri.getDate()===da) return true; } } return !!holidayClosedOn(d); }
 /* @order @store @settings */
 function holidayClosedOn(d){ var h=S().holidays, c=(h&&h.closed)||[], iso=isoLocal(new Date(d)); for(var i=0;i<c.length;i++){ if(c[i]&&c[i].date===iso) return c[i]; } return null; }
@@ -22,7 +22,7 @@ function holidayDueFloor(iso,storeId,alt){ var h=S().holidays, r=(h&&h.due)||[],
 /* @order — the next day the shop is actually open, skipping holidays and closures */
 function nextOpenDay(d){ d=new Date(d); var g=0; while(isClosedDay(d) && g++<20){ d.setDate(d.getDate()+1); } return d; }
 /* @order — is this a day the plant cleans */
-function isProcessingDay(d){ d=new Date(d); var g=d.getDay(); return STORES.plantDays.indexOf(g)>=0 && !isClosedDay(d); }
+function isProcessingDay(d){ d=new Date(d); var g=d.getDay(); return (S().plantDays||STORES.plantDays).indexOf(g)>=0 && !isClosedDay(d); }
 /* @order — the next day the plant cleans after this one */
 function nextProcessingDay(d){ d=new Date(d); var g=0; do { d.setDate(d.getDate()+1); } while(!isProcessingDay(d) && g++<30); return d; }
 /* @payroll @render — a date with its weekday, so a punch can be checked against memory */
@@ -35,15 +35,15 @@ var HS_RUSH_READY=SHOP.RUSH_READY;
 /* @order — the next date after this one that falls on the given weekday */
 function nextWeekday(d, dow){ d=new Date(d); do { d.setDate(d.getDate()+1); } while(d.getDay()!==dow); return d; }
 /* @order — when a rush order can really be ready, which differs by store */
-function rushReady(storeId){ var today=new Date(); if(isPlantStore(storeId)) return nextProcessingDay(today); return nextOpenDay(nextWeekday(today, HS_RUSH_READY[today.getDay()])); }
+function rushReady(storeId){ var today=new Date(); if(isPlantStore(storeId)){ var _pd=nextProcessingDay(today); for(var _n=1;_n<(S().rushPlantDays||1);_n++) _pd=nextProcessingDay(_pd); return _pd; } return nextOpenDay(nextWeekday(today, HS_RUSH_READY[today.getDay()])); }
 var PLANT_CLOSED_DOW=STORES.plantClosed;
 var STORE_CLOSED_DOW=STORES.closedById;
 /* @order @store — the weekdays THIS store is closed for pickup */
-function storeClosedDow(storeId){ if(isPlantStore(storeId)) return PLANT_CLOSED_DOW; return STORE_CLOSED_DOW[storeId]||[]; }
+function storeClosedDow(storeId){ var _s=storeById(storeId); if(_s&&Array.isArray(_s.closed)) return _s.closed;     if(isPlantStore(storeId)) return PLANT_CLOSED_DOW; return STORE_CLOSED_DOW[storeId]||[]; }
 /* @order @store — is this store closed on this date, for ANY reason */
 function isStoreClosedDay(d,storeId){ d=new Date(d); return isClosedDay(d) || storeClosedDow(storeId).indexOf(d.getDay())>=0; }
 /* @order @store — the default promise */
-function promiseDefault(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays||7)); return promiseOpenISO(holidayDueFloor(isoLocal(d),storeId), storeId); }
+function promiseDefault(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays==null?7:S().promiseDays)); return promiseOpenISO(holidayDueFloor(isoLocal(d),storeId), storeId); }
 /* @order @store — no promise may land on a day the shop is closed */
 function promiseClosedName(iso,storeId){ if(!iso) return ''; var d=new Date(iso+'T12:00:00');
   if(isClosedDay(d)){ var hs=holidaysForYear(d.getFullYear()); for(var i=0;i<hs.length;i++){ if(hs[i].d.getMonth()===d.getMonth()&&hs[i].d.getDate()===d.getDate()) return hs[i].name; } var _hc=holidayClosedOn(d); return (_hc&&_hc.name)||'a closed day'; }
@@ -56,7 +56,7 @@ function alterationsPromise(storeId){ var d=new Date(); d.setDate(d.getDate()+1)
 /* @route — the next route day */
 function nextRouteWed(){ var d=new Date(); while(d.getDay()!==3) d.setDate(d.getDate()+1); return isoLocal(d); }
 /* @route @order — the promise date for route work */
-function routePromise(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays||7)); var _f=holidayDueFloor(isoLocal(d),storeId); if(_f!==isoLocal(d)) d=new Date(_f+'T12:00:00'); while(d.getDay()!==3) d.setDate(d.getDate()+1); var _g=0; while(isClosedDay(d) && _g++<60) d.setDate(d.getDate()+7); return isoLocal(d); }
+function routePromise(storeId){ var d=new Date(); d.setDate(d.getDate()+(S().promiseDays==null?7:S().promiseDays)); var _f=holidayDueFloor(isoLocal(d),storeId); if(_f!==isoLocal(d)) d=new Date(_f+'T12:00:00'); while(d.getDay()!==3) d.setDate(d.getDate()+1); var _g=0; while(isClosedDay(d) && _g++<60) d.setDate(d.getDate()+7); return isoLocal(d); }
 /* @route — any date moved to that day or the next Wednesday, the route day */
 function snapToWed(iso){ var d=new Date((iso||'')+'T00:00:00'); if(isNaN(d)) d=new Date(nextRouteWed()+'T00:00:00'); while(d.getDay()!==3) d.setDate(d.getDate()+1); var g=0; while(isClosedDay(d) && g++<60) d.setDate(d.getDate()+7); return isoLocal(d); }
 /* @route @customer — is this a route customer */
@@ -79,9 +79,9 @@ function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;'
 function smsGreetName(c){ if(!c) return '';
   return String(c.first||'').trim() || String(c.business||'').trim() || String(c.last||'').trim(); }
 /* @sms @render — the drop-off text */
-function smsDropoffBody(c, orders){ var pc=0, wf=false; (orders||[]).forEach(function(o){ if(o.kind==='washfold'||o.kind==='express') { if(o.kind==='washfold') wf=true; } else pc+=(o.pieceCount||0); }); var items=[]; if(pc>0) items.push(pc+' item'+(pc>1?'s':'')); if(wf) items.push('wash & fold'); var promise=(orders&&orders[0]&&orders[0].promise)||promiseDefault(orders&&orders[0]&&orders[0].storeId); return SHOP.NAME+': Got it, '+smsGreetName(c)+'! We received '+(items.join(' + ')||'your items')+'. Expected ready by '+require('./usdates').usDay(promise)+'. We\'ll text you when they\'re done - thank you! Reply STOP to opt out.'; }
+function smsDropoffBody(c, orders){ var pc=0, wf=false; (orders||[]).forEach(function(o){ if(o.kind==='washfold'||o.kind==='express') { if(o.kind==='washfold') wf=true; } else pc+=(o.pieceCount||0); }); var items=[]; if(pc>0) items.push(pc+' item'+(pc>1?'s':'')); if(wf) items.push('wash & fold'); var promise=(orders&&orders[0]&&orders[0].promise)||promiseDefault(orders&&orders[0]&&orders[0].storeId); var _w=TW.own(S(),'dropoff'); if(_w) return TW.fill(_w,{name:smsGreetName(c),items:items.join(' + ')||'your items',day:require('./usdates').usDay(promise)});   return SHOP.NAME+': Got it, '+smsGreetName(c)+'! We received '+(items.join(' + ')||'your items')+'. Expected ready by '+require('./usdates').usDay(promise)+'. We\'ll text you when they\'re done - thank you! Reply STOP to opt out.'; }
 /* @sms @render — the rush text */
-function smsRushBody(c, orders){ var o=orders&&orders[0]; var storeId=o?o.storeId:state.store; var promise=(o&&o.promise)||isoLocal(rushReady(storeId)); var when=isPlantStore(storeId)?((SHOP.RUSH_BY?'by '+SHOP.RUSH_BY+' ':'')+'on '+fmtDayDate(promise)):('when we open on '+fmtDayDate(promise));     return SHOP.NAME+': Got your RUSH order, '+smsGreetName(c)+'! We\'ll have it ready '+when+'. Thank you!'; }
+function smsRushBody(c, orders){ var o=orders&&orders[0]; var storeId=o?o.storeId:state.store; var promise=(o&&o.promise)||isoLocal(rushReady(storeId)); var when=isPlantStore(storeId)?((SHOP.RUSH_BY?'by '+SHOP.RUSH_BY+' ':'')+'on '+fmtDayDate(promise)):('when we open on '+fmtDayDate(promise));     var _w=TW.own(S(),'rush'); if(_w) return TW.fill(_w,{name:smsGreetName(c),when:when});   return SHOP.NAME+': Got your RUSH order, '+smsGreetName(c)+'! We\'ll have it ready '+when+'. Thank you!'; }
 /* @quick @order — redraw the promise date when the store or the service changes under it */
 function updatePromise(){ const el=document.getElementById('qpd'); if(!el) return; var c=cust(state.params.cid); var _store=(c&&c.mainStore)||state.store;
   const _ctr=(document.getElementById('qcounter')||{}).checked;
@@ -95,6 +95,7 @@ function createOrder(cid){
   const c=cust(cid);
   const atCounter=custIsRoute(c) && !!(document.getElementById('qcounter')||{}).checked;
   if(!atCounter && !(c && c.mainStore)){ alert('🏪 This customer has no main store — open their card, pick their store and Save, then take it in'); return; }
+  var _ms=storeById(atCounter?homeStore():c.mainStore); if(_ms&&_ms.retired){ alert('🏪 '+_ms.name+' is closed — '+(atCounter?'this tablet is still set to it: pick its store in Settings':'open their card, pick the store they use now and Save, then take it in')); return; }
   let ostore=atCounter?homeStore():c.mainStore;
   if(window.__xStorePick && window.__xStorePick.cid===cid){ ostore=window.__xStorePick.store; window.__xStorePick=null; }
   else if(STORES.isCounter(ostore) && STORES.isCounter(homeStore()) && ostore!==homeStore()){ xStoreAsk(cid, ostore, createOrder); return; }
@@ -145,6 +146,7 @@ function createOrder(cid){
 const SHOP = require('./shop');
 const STORES = require('./stores');
 const adminM = require('./admin'), printM = require('./print');
+const TW = require('./textwords');
 /* @customer @quick @port */
 function v1QuickCust(c) {
   if (!c) return null;
@@ -156,7 +158,7 @@ function v1QuickCust(c) {
 /* @intake @quick @order @port */
 function kitFor(book, customers, ctx) {
   const b = book || {}, c0 = ctx || {};
-  const settings = { stores: Object.keys(b.stores || {}).map(function (k) { return adminM.v1Store(b.stores[k]); }), promiseDays: b.promiseDays == null ? 7 : b.promiseDays, holidays: b.holidays || null };
+  const settings = { stores: Object.keys(b.stores || {}).map(function (k) { return adminM.v1Store(b.stores[k]); }), promiseDays: b.promiseDays == null ? 7 : b.promiseDays, holidays: b.holidays || null, plantDays: b.plantDays || null, rushPlantDays: b.rushPlantDays, textWords: b.textWords || null   };
   const DB = { customers: (customers || []).map(v1QuickCust).filter(Boolean), orders: [], upcharges: (b.upcharges || []).filter(function (u) { return !u.retired; }).map(adminM.v1Up),
     prices: (b.items || []).filter(function (i) { return !i.retired; }).map(adminM.v1Item) };
   const els = {}, vals = {}, state = { params: {}, store: Number(c0.store || 1) }, w = c0.window || {}, out = { ask: null, refused: null, notes: [], notify: null };

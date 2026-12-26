@@ -5,7 +5,7 @@ const incfold = require('../core/incfold');
 const rules = require('../core/staff');
 
 const AGG = 'staff';
-const FIELDS = ['name', 'role', 'active', 'perms', 'pin', 'rate', 'dept', 'vacAnnual', 'vacUsed', 'lang', 'printSlip', 'mainStore', 'mainStoreSince'];    
+const FIELDS = ['name', 'role', 'active', 'perms', 'pin', 'rate', 'dept', 'vacAnnual', 'vacUsed', 'lang', 'printSlip', 'mainStore', 'mainStoreSince', 'holUsed'];        
 /* @employee @fact — a staff fact's required text */
 function isStr(v, max) { return typeof v === 'string' && v.length > 0 && v.length <= (max || 64); }
 /* @employee @permission @fact — a person's own permissions */
@@ -23,8 +23,16 @@ function pinErr(p) {
   if ('iter' in p && !(Number.isInteger(p.iter) && p.iter >= rules.PIN_ITER && p.iter <= rules.PIN_ITER_MAX)) return 'pin.iter is the rounds it was hashed with, ' + rules.PIN_ITER + ' to ' + rules.PIN_ITER_MAX;
   return null;
 }
+/* @employee @payroll @fact */
+function ratesErr(L, rate) {
+  if (!Array.isArray(L) || !L.length || L.length > 100) return 'rates lists each rate and the day it starts';
+  for (let i = 0; i < L.length; i++) { const x = L[i];
+    if (!x || typeof x !== 'object' || Object.keys(x).sort().join() !== 'from,rate' || !(typeof x.rate === 'number' && x.rate >= 0 && x.rate <= 1000)) return 'rates: each is {rate: dollars an hour, from: the day it starts}';
+    if (i === 0 ? x.from !== null : !(typeof x.from === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(x.from) && (L[i - 1].from === null || x.from > L[i - 1].from))) return 'rates: the first has no day, and each after it starts on a later day (YYYY-MM-DD)'; }
+  return L[L.length - 1].rate === rate ? null : 'rates ends with the rate being set';
+}
 registry.registerType('employee.set', { creates: ['empId'], aggregate: AGG, tier: 'immediate',
-  doc: 'An employee added or changed, field by field. payload {empId, set: {name?, role? (owner|manager|staff), active?, perms? {ability: bool}, pin? {salt, hash, iter?} | null}, src?}. A PIN is only ever a salted hash.',
+  doc: 'An employee added or changed, field by field. payload {empId, set: {name?, role? (owner|manager|staff), active?, perms? {ability: bool}, pin? {salt, hash, iter?} | null}, rates?, why?, log?, src?}. A PIN is only ever a salted hash. rates: every rate by the day it starts, beside set.rate (the last of them).',
   validate: function (p) {
     if (!isStr(p.empId, 64) || p.empId === '__proto__') return 'empId names the employee';
     if (p.src != null && !isStr(p.src, 120)) return 'src is a short note';
@@ -39,6 +47,10 @@ registry.registerType('employee.set', { creates: ['empId'], aggregate: AGG, tier
     if (s.dept != null && !(typeof s.dept === 'string' && s.dept.length <= 60)) return 'dept is a short name';
     if (s.vacAnnual != null && !(typeof s.vacAnnual === 'number' && s.vacAnnual >= 0 && s.vacAnnual <= 2000)) return 'vacAnnual is hours a year';
     if (s.vacUsed != null && !(typeof s.vacUsed === 'object' && !Array.isArray(s.vacUsed) && Object.keys(s.vacUsed).length <= 400 && Object.keys(s.vacUsed).every(function (k) { return /^[0-9]{10,15}$/.test(k) && typeof s.vacUsed[k] === 'number' && s.vacUsed[k] >= 0 && s.vacUsed[k] <= 1000; }))) return 'vacUsed is {pay period start (ms): hours}';
+    if (s.holUsed != null && !(typeof s.holUsed === 'object' && !Array.isArray(s.holUsed) && Object.keys(s.holUsed).length <= 400 && Object.keys(s.holUsed).every(function (k) { return /^[0-9]{10,15}$/.test(k) && typeof s.holUsed[k] === 'number' && s.holUsed[k] >= 0 && s.holUsed[k] <= 400; }))) return 'holUsed is {pay period start (ms): holiday hours}';
+    if (p.rates != null) { const b = ratesErr(p.rates, s.rate); if (b) return b; }
+    if (p.why != null && !isStr(p.why, 200)) return 'why is a short reason';
+    if (p.log != null && !(typeof p.log === 'object' && isStr(p.log.type, 60) && typeof p.log.detail === 'string' && p.log.detail.length <= 900)) return 'log is {type, detail}: the line for the Activity log';
     if (s.lang != null && !(typeof s.lang === 'string' && s.lang.length <= 5)) return 'lang is a language code';
     if (s.printSlip != null && typeof s.printSlip !== 'boolean') return 'printSlip is true or false';
     if (s.mainStore != null && !(typeof s.mainStore === 'string' && /^[A-Za-z0-9_-]{0,8}$/.test(s.mainStore))) return 'mainStore is a store number, or empty';
@@ -56,6 +68,7 @@ registry.registerType('staff.roles', { aggregate: AGG, tier: 'immediate',
       if (!Array.isArray(r[ks[i]]) || r[ks[i]].length > 40 || !r[ks[i]].every(function (a) { return rules.ABILITY_KEYS.indexOf(a) >= 0; })) return 'rolePerms.' + ks[i] + ' lists abilities';
     }
     if (p.src != null && !isStr(p.src, 120)) return 'src is a short note';
+    if (p.log != null && !(typeof p.log === 'object' && isStr(p.log.type, 60) && isStr(p.log.detail, 300))) return 'log is {type, detail}: the line for the Activity log';
     return null; } });
 
 registry.registerType('staff.refused', { aggregate: AGG, tier: 'immediate',
@@ -77,8 +90,9 @@ const INC = {
     if (e.type !== 'employee.set') return;
     let x = s.byId.get(p.empId);
     if (!x) { x = { id: p.empId, name: '', role: 'staff', active: true, perms: {}, pin: null, rate: 0, dept: '', vacAnnual: 0, vacUsed: {}, lang: '', since: e.at }; s.byId.set(p.empId, x); s.employees.push(x); }
-    const wasOff = x.active === false;
+    const wasOff = x.active === false; if (p.set.active === false && !wasOff) x.offAt = e.at || null; else if (p.set.active === true) delete x.offAt;
     FIELDS.forEach(function (k) { if (k in p.set) x[k] = p.set[k] == null ? (k === 'pin' ? null : x[k]) : JSON.parse(JSON.stringify(p.set[k])); });
+    if (p.set.rate != null) { if (p.rates) { if (p.rates.length > 1) x.rates = JSON.parse(JSON.stringify(p.rates)); else delete x.rates; } else if (x.rates) x.rates = x.rates.concat([{ rate: p.set.rate, from: null, at: e.at || null }]); }
     if ('mainStore' in p.set && p.set.mainStore != null) { x.mainStoreLog = (x.mainStoreLog || []).concat([{ store: p.set.mainStore, since: p.set.mainStoreSince || null, at: e.at || null }]); }
     if (wasOff && x.active !== false) x.reactivated = (x.reactivated || 0) + 1;
     x.changedAt = e.at;

@@ -7,7 +7,7 @@ var AGENT_MIN_VERSION=4;
 /* @print — the agent's live status in Settings */
 function agentStatusCheck(){ var el=document.getElementById('agStatus'); if(!el) return;
   fetch('http://localhost:8091/health').then(function(r){ return r.json(); }).then(function(j){ el=document.getElementById('agStatus'); if(!el) return;
-    if(!(j&&j.ok)){ el.innerHTML='🔴 <b>Agent answered oddly</b> — restart it (setup/PRINTING.md)'; return; }
+    if(!(j&&j.ok)){ el.innerHTML='🔴 <b>Agent answered oddly</b> — restart this computer. Then see '+GUIDE; return; }
     var v=Number(j.version||0), old=v<AGENT_MIN_VERSION;
     var prn=j.printers?Object.keys(j.printers).map(function(k){ return esc(k)+'→'+esc(j.printers[k]); }).join(' · '):'none';
     el.innerHTML=(old?'🟠 <b>Agent running but OUTDATED (v'+(v||'1-3')+', want v'+AGENT_MIN_VERSION+'+)</b> — restart it once (reboot works); from v'+AGENT_MIN_VERSION+' it self-updates.':'🟢 <b>Print agent v'+v+' running</b>')+' <span class="muted">'+esc(j.station||'')+' · printers: '+prn+(j.ps1===false?' · <b>⚠ print-text.ps1 MISSING next to the agent</b>':'')+'</span>';
@@ -18,7 +18,7 @@ function agentTestPrint(){ toast('🖨 Asking this PC\'s agent for a self-test�
   fetch('http://localhost:8091/test?store='+encodeURIComponent(homeStore())).then(function(r){ return r.json(); }).then(function(j){
     if(j&&j.ok) toast('✅ Self-test sent to "'+(j.printer||'?')+'" — the barcode on the paper should scan as TEST-1234');
     else toast('⚠ Self-test failed: '+((j&&j.error)||'agent error'));
-  }).catch(function(){ toast('⚪ No agent answering on this PC — if this station should auto-print, see setup/PRINTING.md'); });
+  }).catch(function(){ toast('⚪ No agent answering on this PC — if this computer should print by itself, see '+GUIDE); });
 }
 /* @print — ⚠️ the agent was expected here and did not answer, and it SAYS so */
 function agentPing(){
@@ -50,7 +50,7 @@ function agentDownBanner(){
     return '<div class="panel" style="border:2px solid '+(bad?'#b5302a':'#e08a00')+';background:'+(bad?'#fdeaea':'#fff8e6')+';margin-bottom:10px">'+
       '<b style="color:'+(bad?'#b5302a':'#8a5a00')+'">🖨 '+(bad?'The printer helper on this computer is not answering':'The printer helper needs a printer name')+'</b>'+
       '<div class="muted" style="font-size:13px;margin-top:3px">'+esc(window.__agWhy||'')+'. '+
-      (bad ? 'Tickets will still print — they fall through to the print box and the barcode still scans — but they go to the Windows default printer, so the paper colour may be wrong. Restart the app on this PC, or see setup/PRINTING.md.'
+      (bad ? 'Tickets will still print — they fall through to the print box and the barcode still scans — but they go to the Windows default printer, so the paper colour may be wrong. Restart this computer. Still red: '+GUIDE+'.'
            : 'Set the printer name for that store, or tickets for it land on the Windows default.')+
       '</div></div>';
   }catch(_e){ return ''; }
@@ -108,4 +108,5 @@ function kitFor(ui) {
   return k;
 }
 const AGENT_HUB = SHOP.CUSTOMER_URL;
-module.exports = { kit: kit, kitFor: kitFor, AGENT_HUB: AGENT_HUB };
+const GUIDE = 'Admin → Devices → 📖 Owner\'s guide, "A printer does not print, or a new counter computer"';
+module.exports = { kit: kit, kitFor: kitFor, AGENT_HUB: AGENT_HUB, GUIDE: GUIDE };

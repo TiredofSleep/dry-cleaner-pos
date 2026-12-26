@@ -61,6 +61,7 @@ function lineErr(l, n) {
   if (l.stains != null && (!Array.isArray(l.stains) || l.stains.length > 20 || !l.stains.every(function (x) { return x && optStr(x.note, 300) && (x.notRemoved == null || typeof x.notRemoved === 'boolean'); }))) return 'line ' + n + ': stains lists spots and damage ({note, notRemoved})';
   { const sb = detailStampErr(l, n); if (sb) return sb; }
   { const rb = redoErr(l, n); if (rb) return rb; }
+  { const tb = typedErr(l, n); if (tb) return tb; }
   return null;
 }
 /* @detail @price @fact */
@@ -71,6 +72,14 @@ function redoErr(l, n) {
   if (l.redo === true && !isStr(l.redoBy, 60)) return 'line ' + n + ': a Redo names the manager or owner who approved it (redoBy)';
   if (l.redo !== true && (l.redoBy != null || l.redoByName != null)) return 'line ' + n + ': redoBy / redoByName name who approved a Redo, only on a Redo';
   if (!optStr(l.redoByName, 80)) return 'line ' + n + ': redoByName is the approver\'s name (up to 80 characters)';
+  return null;
+}
+/* @detail @price @fact */
+function typedErr(l, n) {
+  if (l.typedBy == null && l.typedByName == null && l.typedWhy == null && l.typedWas == null) return null;
+  if (l.redo === true) return 'line ' + n + ': a Redo has no typed price';
+  if (!isStr(l.typedBy, 60) || !isStr(l.typedWhy, 80) || !String(l.typedWhy).trim() || !isInt(l.typedWas, 0, MAX_CENTS) || !optStr(l.typedByName, 80)) return 'line ' + n + ': a price typed by hand says who allowed it, why (up to 80 characters) and the price it had';
+  if (!isInt(l.baseCents, 1, 100000)) return 'line ' + n + ': a price typed by hand is from $0.01 to $1,000';
   return null;
 }
 /* @detail @fact — who detailed a piece and when */
@@ -91,6 +100,7 @@ function adjErr(a, n) {
 const LINE_FIELDS = ['desc', 'cents', 'baseCents', 'upcharges', 'priceId', 'service', 'pieces', 'hsl', 'brand', 'color', 'pattern', 'wfLbs', 'note', 'lineId', 'happyBag', 'prefOff', 'issue', 'stains', 'wfLoad', 'wfNote', 'photos', 'noTag'];
 LINE_FIELDS.push('detailBy', 'detailByName', 'detailAt');
 LINE_FIELDS.push('redo', 'redoWhy');
+LINE_FIELDS.push('typedBy', 'typedByName', 'typedWhy', 'typedWas');
 LINE_FIELDS.push('redoBy', 'redoByName');
 const ADJ_FIELDS = ['name', 'cents', 'basis', 'percent', 'upId', 'reason'];
 /* @order @fold — only the named fields of a record, deep-copied, so a fold never shares an object with a fact */
@@ -132,8 +142,9 @@ registry.registerType('order.bay', { aggregate: AGG, tier: 'immediate',
   validate: function (p) { if (needOrder(p)) return needOrder(p); return isInt(p.bay, 0, 9999) ? null : 'bay is a whole number (0 = none)'; } });
 registry.registerType('order.reminder', { creates: ['reminderId'], aggregate: AGG, tier: 'immediate', doc: 'A reminder on an order. payload {orderId, reminderId, text, auto?}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isStr(p.reminderId, 40)) return 'reminderId is required'; if (!isStr(p.text, 500)) return 'a reminder needs its text'; if (p.auto != null && typeof p.auto !== 'boolean') return 'auto is true or false'; return null; } });
-registry.registerType('order.reminderDone', { aggregate: AGG, tier: 'immediate', doc: 'A reminder checked off (or back on). payload {orderId, reminderId, done}.',
-  validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isStr(p.reminderId, 40)) return 'reminderId is required'; return typeof p.done === 'boolean' ? null : 'done is true or false'; } });
+registry.registerType('order.reminderDone', { aggregate: AGG, tier: 'immediate', doc: 'A reminder checked off (or back on), or put right. payload {orderId, reminderId, done, text? (its new words), removed? (true: taken off the ticket; done is then true, so a tablet that does not know the word shows it done), was? (the words it had, for the Activity log)}.',
+  validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isStr(p.reminderId, 40)) return 'reminderId is required'; if (typeof p.done !== 'boolean') return 'done is true or false';
+    if (p.text != null && (!isStr(p.text, 500) || !p.text.trim())) return 'a reminder needs its text'; if (p.removed != null && (p.removed !== true || p.done !== true || p.text != null)) return 'removed is true, on a reminder marked done, with no new words'; return p.was == null || isStr(p.was, 500) ? null : 'was is the words it had'; } });
 const BAG_KINDS = ['garments', 'comforter', 'wf', 'manual', 'remainder'];
 registry.registerType('order.bagged', { creates: ['bag.orderId', 'bag.number'], aggregate: AGG, tier: 'immediate',
   doc: 'A bag made at assembly becomes its OWN order. payload {orderId (the drop-off), bag: {orderId, number, kind: garments|comforter|wf|manual|remainder, lines, adjustments, taxCents, taxRate, promise?}, rest: {lines, adjustments, taxCents, taxRate}}. ONE fact, so a bag can never half-exist: the bag order is made, the drop-off keeps `rest`, and a drop-off left with nothing is a Split container. releaseBay? (true: the station saw nothing left in the bay — the bay goes back only if no piece left on the drop-off is scanned onto it when the fact folds).',
@@ -148,10 +159,39 @@ registry.registerType('order.bagged', { creates: ['bag.orderId', 'bag.number'], 
     return happenedErr(p); } });
 registry.registerType('order.happyBagReminded', { aggregate: AGG, tier: 'immediate', doc: 'The put-the-Happy-Bag-back popup was shown for this bag. payload {orderId (the bag), happenedAt?}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); return happenedErr(p); } });
+const WORD_MAX = { desc: 200, brand: 80, color: 80, pattern: 80, note: 300 };
+/* @order @garment @fact */
+function wordsErr(ws) { if (!Array.isArray(ws) || !ws.length || ws.length > 500) return 'words lists the pieces whose words change';
+  for (let i = 0; i < ws.length; i++) { const w = ws[i]; if (!w || typeof w !== 'object' || !isStr(w.lineId, 40)) return 'words: each names its piece (lineId)'; const ks = Object.keys(w).filter(function (k) { return k !== 'lineId'; }); if (!ks.length) return 'words: each says what changes';
+    for (let j = 0; j < ks.length; j++) { if (!Object.prototype.hasOwnProperty.call(WORD_MAX, ks[j])) return 'words: "' + ks[j] + '" is not a word of a piece'; if (typeof w[ks[j]] !== 'string' || w[ks[j]].length > WORD_MAX[ks[j]]) return 'words: ' + ks[j] + ' is text up to ' + WORD_MAX[ks[j]] + ' characters'; } }
+  return null; }
+/* @order @garment @fold */
+function applyWords(o, ws) { ws.forEach(function (w) { (o.lines || []).forEach(function (l) { if (l.lineId !== w.lineId) return; Object.keys(WORD_MAX).forEach(function (k) { if (typeof w[k] !== 'string') return; if (w[k] || k === 'desc') l[k] = w[k]; else delete l[k]; }); }); }); }
+/* @order @fact @invariant */
+function setWasErr(p) { const w = p.was; if (w == null) return null; if (typeof w !== 'object' || Array.isArray(w) || !Object.keys(w).length) return 'was, when given, names what the fields were';
+  for (const k in w) { if (!(k in p.set)) return 'was names "' + k + '", which this does not change'; if (k === 'rush' || k === 'alterations') { if (typeof w[k] !== 'boolean') return 'was.' + k + ' is true or false'; } else if (k === 'pieces') { if (!isInt(w[k], 0, 999)) return 'was.pieces is a count'; } else if (k === 'words') { const wb = wordsErr(w[k]); if (wb) return 'was: ' + wb; } else if (k === 'fulfill') { if (w[k] !== 'counter' && w[k] !== 'route') return 'was.fulfill is counter or route'; } else return 'was: "' + k + '" is not a field it keeps'; }
+  return null; }
+/* @order @fold @invariant */
+function lateFix(s, o, p, e) {
+  const x = p.set; if (!(p.was || x.words != null || x.rush != null || x.pieces != null)) return false;
+  const bags = o.status === 'split' ? bagsOf(s, o) : null;
+  const how = o.voided ? 'was voided' : o.status === 'pickedup' ? 'was picked up' : bags && x.words != null ? 'became bags' : bags && bags.n && !bags.open.length ? 'went home in its bags' : ''; if (!how) return false;
+  const what = [['rush', 'the ⚡ Rush mark'], ['alterations', 'the ✂ Alterations mark'], ['pieces', 'the count of pieces'], ['fulfill', 'how it goes home'], ['words', 'the words of a piece']].filter(function (k) { return k[0] in x; }).map(function (k) { return k[1]; }).join(', ');
+  s.notes.push({ kind: 'late-fix', eventId: e.id, orderId: o.id, how: how, why: what + ' on ' + o.number + ', changed on ' + e.station + ' after the ticket ' + how }); return true;
+}
+/* @order @bag @fold — every bag cut from a drop-off, and the bags cut from those */
+function bagsOf(s, o) {
+  const seen = Object.create(null), out = { open: [], n: 0 }; seen[o.id] = 1;
+  (function walk(x) { (x.childOrders || []).concat(x.splitInto || []).forEach(function (id) { const b = seen[id] ? null : s.orders.get(id); if (!b) return; seen[id] = 1; if (b.status === 'split') return walk(b); out.n++; if (!b.voided && b.status !== 'pickedup') out.open.push(b); }); })(o);
+  return out;
+}
+/* @order @bag @route @fold */
+function bagsToo(s, o, p) { const set = {}, was = {}; if (p.was) ['fulfill', 'alterations', 'rush'].forEach(function (k) { if (k in p.was && k in p.set) { set[k] = p.set[k]; was[k] = p.was[k]; } }); if (Object.keys(set).length) bagsOf(s, o).open.forEach(function (b) { applySet(b, set, was); }); }
 registry.registerType('order.set', { aggregate: AGG, tier: 'immediate', admit: function (p) { return (p.set && typeof p.set === 'object' && 'kind' in p.set) ? kindRefusal(p.set.kind) : null; },
-  doc: 'Set a field on an order: payload {orderId, set: {bagOf?, alterations?, fulfill? (counter | route | null — how it goes home), stopNote? (for the driver), kind?, store?, laterPickup?, refundedLines?}, happenedAt? (the copy from the older system: the older system\'s last change to the order, its _t)}.',
+  doc: 'Set a field on an order: payload {orderId, set: {bagOf?, alterations?, fulfill? (counter | route | null — how it goes home), stopNote? (for the driver), kind?, store?, laterPickup?, refundedLines?, rush?, pieces?, words?}, was?, happenedAt? (the copy from the older system: the older system\'s last change to the order, its _t)}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); const s = p.set; if (!s || typeof s !== 'object' || !Object.keys(s).length) return 'set names what changes';
-    const ks = Object.keys(s); for (let i = 0; i < ks.length; i++) { if (ks[i] === 'bagOf') { if (s.bagOf !== null && !isStr(s.bagOf, 40)) return 'bagOf is the drop-off number'; } else if (ks[i] === 'alterations') { if (typeof s.alterations !== 'boolean') return 'alterations is true or false'; } else if (ks[i] === 'fulfill') { if (s.fulfill !== null && s.fulfill !== 'counter' && s.fulfill !== 'route') return 'fulfill is counter, route or null'; } else if (ks[i] === 'stopNote') { if (typeof s.stopNote !== 'string' || s.stopNote.length > 300) return 'stopNote is a short note'; } else if (ks[i] === 'deliverAfter') { if (s.deliverAfter !== null && !isDate(s.deliverAfter)) return 'deliverAfter is a run day (YYYY-MM-DD) or null'; } else if (ks[i] === 'prodDay') { if (s.prodDay !== null && !(typeof s.prodDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.prodDay))) return 'prodDay is the day it counted toward production'; } else if (ks[i] === 'detailStore' || ks[i] === 'rungStore') { if (!(Number.isInteger(s[ks[i]]) && s[ks[i]] >= 1 && s[ks[i]] <= 99)) return ks[i] + ' is a store'; } else if (ks[i] === 'custId') { if (!isStr(s.custId)) return 'custId names the customer'; } else if (ks[i] === 'redoOf' || ks[i] === 'redoInto') { if (!isStr(s[ks[i]], 40)) return ks[i] + ' is a ticket number'; } else if (ks[i] === 'splitFrom') { if (s.splitFrom !== null && !isStr(s.splitFrom, 40)) return 'splitFrom is the ticket it came from'; } else if (ks[i] === 'splitTo') { if (!(Array.isArray(s.splitTo) && s.splitTo.length <= 50 && s.splitTo.every(function (x) { return isStr(x, 40); }))) return 'splitTo lists the tickets split off it'; } else if (ks[i] === 'childNumbers') { if (!(Array.isArray(s.childNumbers) && s.childNumbers.length <= 200 && s.childNumbers.every(function (x) { return isStr(x, 40); }))) return 'childNumbers lists the bags by number'; } else if (ks[i] === 'looseOk') { if (s.looseOk !== null && !(s.looseOk && typeof s.looseOk === 'object' && Number.isInteger(s.looseOk.at) && (s.looseOk.by == null || (typeof s.looseOk.by === 'string' && s.looseOk.by.length <= 60)))) return 'looseOk is who reviewed it and when'; } else if (ks[i] === 'readyTextHeldAt') { if (!(Number.isInteger(s.readyTextHeldAt) && s.readyTextHeldAt >= 0)) return 'readyTextHeldAt is a time'; } else if (ks[i] === 'store') { if (typeof s.store !== 'string' || !s.store.length || s.store.length > 8) return 'store names a store'; } else if (ks[i] === 'kind') { if (typeof s.kind !== 'string' || s.kind.length > 20) return 'kind is a short word'; } else if (ks[i] === 'remindersSent' || ks[i] === 'storageApplied') { if (!Array.isArray(s[ks[i]]) || s[ks[i]].length > 20 || !s[ks[i]].every(function (d) { return Number.isInteger(d) && d >= 0 && d <= 3650; })) return ks[i] + ' lists day marks'; } else if (ks[i] === 'laterPickup') { if (typeof s.laterPickup !== 'boolean') return 'laterPickup is true or false'; } else if (ks[i] === 'refundedLines') { if (!(Array.isArray(s.refundedLines) && s.refundedLines.length <= 500 && s.refundedLines.every(function (x) { return isStr(x, 64); }))) return 'refundedLines lists the pieces refunded'; } else return 'set: "' + ks[i] + '" is not a field this sets'; }
+    const ks = Object.keys(s); for (let i = 0; i < ks.length; i++) { if (ks[i] === 'words') { const wb = wordsErr(s.words); if (wb) return wb; } else if (ks[i] === 'rush') { if (typeof s.rush !== 'boolean') return 'rush is true or false'; } else if (ks[i] === 'pieces') { if (!isInt(s.pieces, 0, 999)) return 'pieces, the count taken in, is a whole number from 0 to 999'; } else if (ks[i] === 'bagOf') { if (s.bagOf !== null && !isStr(s.bagOf, 40)) return 'bagOf is the drop-off number'; } else if (ks[i] === 'alterations') { if (typeof s.alterations !== 'boolean') return 'alterations is true or false'; } else if (ks[i] === 'fulfill') { if (s.fulfill !== null && s.fulfill !== 'counter' && s.fulfill !== 'route') return 'fulfill is counter, route or null'; } else if (ks[i] === 'stopNote') { if (typeof s.stopNote !== 'string' || s.stopNote.length > 300) return 'stopNote is a short note'; } else if (ks[i] === 'deliverAfter') { if (s.deliverAfter !== null && !isDate(s.deliverAfter)) return 'deliverAfter is a run day (YYYY-MM-DD) or null'; } else if (ks[i] === 'prodDay') { if (s.prodDay !== null && !(typeof s.prodDay === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s.prodDay))) return 'prodDay is the day it counted toward production'; } else if (ks[i] === 'detailStore' || ks[i] === 'rungStore') { if (!(Number.isInteger(s[ks[i]]) && s[ks[i]] >= 1 && s[ks[i]] <= 99)) return ks[i] + ' is a store'; } else if (ks[i] === 'custId') { if (!isStr(s.custId)) return 'custId names the customer'; } else if (ks[i] === 'redoOf' || ks[i] === 'redoInto') { if (!isStr(s[ks[i]], 40)) return ks[i] + ' is a ticket number'; } else if (ks[i] === 'splitFrom') { if (s.splitFrom !== null && !isStr(s.splitFrom, 40)) return 'splitFrom is the ticket it came from'; } else if (ks[i] === 'splitTo') { if (!(Array.isArray(s.splitTo) && s.splitTo.length <= 50 && s.splitTo.every(function (x) { return isStr(x, 40); }))) return 'splitTo lists the tickets split off it'; } else if (ks[i] === 'childNumbers') { if (!(Array.isArray(s.childNumbers) && s.childNumbers.length <= 200 && s.childNumbers.every(function (x) { return isStr(x, 40); }))) return 'childNumbers lists the bags by number'; } else if (ks[i] === 'looseOk') { if (s.looseOk !== null && !(s.looseOk && typeof s.looseOk === 'object' && Number.isInteger(s.looseOk.at) && (s.looseOk.by == null || (typeof s.looseOk.by === 'string' && s.looseOk.by.length <= 60)))) return 'looseOk is who reviewed it and when'; } else if (ks[i] === 'readyTextHeldAt') { if (!(Number.isInteger(s.readyTextHeldAt) && s.readyTextHeldAt >= 0)) return 'readyTextHeldAt is a time'; } else if (ks[i] === 'store') { if (typeof s.store !== 'string' || !s.store.length || s.store.length > 8) return 'store names a store'; } else if (ks[i] === 'kind') { if (typeof s.kind !== 'string' || s.kind.length > 20) return 'kind is a short word'; } else if (ks[i] === 'remindersSent' || ks[i] === 'storageApplied') { if (!Array.isArray(s[ks[i]]) || s[ks[i]].length > 20 || !s[ks[i]].every(function (d) { return Number.isInteger(d) && d >= 0 && d <= 3650; })) return ks[i] + ' lists day marks'; } else if (ks[i] === 'laterPickup') { if (typeof s.laterPickup !== 'boolean') return 'laterPickup is true or false'; } else if (ks[i] === 'refundedLines') { if (!(Array.isArray(s.refundedLines) && s.refundedLines.length <= 500 && s.refundedLines.every(function (x) { return isStr(x, 64); }))) return 'refundedLines lists the pieces refunded'; } else return 'set: "' + ks[i] + '" is not a field this sets'; }
+    const wasBad = setWasErr(p); if (wasBad) return wasBad;
     return happenedErr(p); } });
 registry.registerType('order.unpaidReviewed', { aggregate: AGG, tier: 'immediate', doc: 'The owner has reviewed a release made unpaid. payload {orderId}.',
   validate: function (p) { return needOrder(p); } });
@@ -164,8 +204,8 @@ registry.registerType('order.unpaidRelease', { aggregate: AGG, tier: 'immediate'
     if (!optStr(p.initials, 6)) return 'initials are up to 6 letters'; if (p.followUpBy != null && !isDate(p.followUpBy)) return 'followUpBy is a date'; if (p.review != null && p.review !== 'pending') return 'review is pending'; return null; } });
 registry.registerType('order.noted', { aggregate: AGG, tier: 'immediate', doc: 'The order note, printed on every ticket. payload {orderId, note} — an empty note clears it.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); return (typeof p.note === 'string' && p.note.length <= 2000) ? null : 'note is text, up to 2,000 characters'; } });
-registry.registerType('order.promised', { aggregate: AGG, tier: 'immediate', doc: 'The promise date changed. payload {orderId, promise, was? (the date it had — the older system setDetailPromise logs "(was …)")}.',
-  validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isDate(p.promise)) return 'promise is a YYYY-MM-DD date'; return (p.was == null || isDate(p.was)) ? null : 'was is the YYYY-MM-DD date it had'; } });
+registry.registerType('order.promised', { aggregate: AGG, tier: 'immediate', doc: 'The promise date changed. payload {orderId, promise, was? (the date it had — the older system setDetailPromise logs "(was …)"), kept? (true — the exact date a person typed and kept, though the rules would have moved it; it needs the right hub/authority.js asks)}.',
+  validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isDate(p.promise)) return 'promise is a YYYY-MM-DD date'; if (p.kept != null && p.kept !== true) return 'kept is true or absent'; return (p.was == null || isDate(p.was)) ? null : 'was is the YYYY-MM-DD date it had'; } });
 registry.registerType('order.ready', { aggregate: AGG, tier: 'immediate', doc: 'Ready, and WHERE (a rack spot, or "counter"): Ready is a promise someone can find the clothes. payload {orderId, where, note?, happenedAt?}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); if (!isStr(p.where, 40)) return 'ready must say where the clothes are'; if (!optStr(p.note, 200)) return 'note is a short note for the spot'; return happenedErr(p); } });
 registry.registerType('order.moved', { aggregate: AGG, tier: 'immediate', doc: 'A racked order moved on the rack. payload {orderId, where, from?, note?}. The spot\'s note stays unless a new one is given.',
@@ -274,7 +314,7 @@ function unarchive(s, o, at, why, hold) {
 }
 
 /* @order @fold — the order fields an order.set names */
-function applySet(o, set) { if ('bagOf' in set) o.bagOf = set.bagOf; if ('alterations' in set) o.alterations = set.alterations; if ('fulfill' in set) o.fulfill = set.fulfill || null; if ('stopNote' in set) o.stopNote = set.stopNote; if ('deliverAfter' in set) o.deliverAfter = set.deliverAfter || null; if ('kind' in set) o.kind = set.kind; if ('store' in set) o.store = set.store; if ('readyTextHeldAt' in set) o.readyTextHeldAt = set.readyTextHeldAt; if ('prodDay' in set) o.prodDay = set.prodDay; if ('detailStore' in set) o.detailStore = set.detailStore; if ('rungStore' in set) o.rungStore = set.rungStore;   if ('custId' in set) { if (!o.custIdWas) o.custIdWas = o.custId; o.custId = set.custId; }   if ('redoOf' in set) o.redoOf = set.redoOf; if ('redoInto' in set) o.redoInto = set.redoInto;   if ('splitFrom' in set) o.splitFrom = set.splitFrom; if ('splitTo' in set) o.splitTo = set.splitTo.slice();   if ('childNumbers' in set) o.childNumbers = set.childNumbers.slice();   if ('looseOk' in set) o.looseOk = set.looseOk ? { at: set.looseOk.at, by: set.looseOk.by || '' } : null;   if ('remindersSent' in set) o.remindersSent = set.remindersSent.slice(); if ('storageApplied' in set) o.storageApplied = set.storageApplied.slice(); if ('laterPickup' in set) o.laterPickup = !!set.laterPickup; if ('refundedLines' in set) o.refundedLines = set.refundedLines.slice();     }
+function applySet(o, set, was) { if ('rush' in set) { o.rush = set.rush; o.rushSet = true; } if ('pieces' in set) o.pieces = set.pieces; if ('words' in set) applyWords(o, set.words);   if ('bagOf' in set) o.bagOf = set.bagOf; if ('alterations' in set) o.alterations = set.alterations; if ('fulfill' in set) { o.fulfill = set.fulfill || null; if (was && 'fulfill' in was) o.fulfillSet = true;   } if ('stopNote' in set) o.stopNote = set.stopNote; if ('deliverAfter' in set) o.deliverAfter = set.deliverAfter || null; if ('kind' in set) o.kind = set.kind; if ('store' in set) o.store = set.store; if ('readyTextHeldAt' in set) o.readyTextHeldAt = set.readyTextHeldAt; if ('prodDay' in set) o.prodDay = set.prodDay; if ('detailStore' in set) o.detailStore = set.detailStore; if ('rungStore' in set) o.rungStore = set.rungStore;   if ('custId' in set) { if (!o.custIdWas) o.custIdWas = o.custId; o.custId = set.custId; }   if ('redoOf' in set) o.redoOf = set.redoOf; if ('redoInto' in set) o.redoInto = set.redoInto;   if ('splitFrom' in set) o.splitFrom = set.splitFrom; if ('splitTo' in set) o.splitTo = set.splitTo.slice();   if ('childNumbers' in set) o.childNumbers = set.childNumbers.slice();   if ('looseOk' in set) o.looseOk = set.looseOk ? { at: set.looseOk.at, by: set.looseOk.by || '' } : null;   if ('remindersSent' in set) o.remindersSent = set.remindersSent.slice(); if ('storageApplied' in set) o.storageApplied = set.storageApplied.slice(); if ('laterPickup' in set) o.laterPickup = !!set.laterPickup; if ('refundedLines' in set) o.refundedLines = set.refundedLines.slice();     }
 const INC = {
   /* @order @fold — nothing on the floor yet */
   init: function () { return { orders: new Map(), byNumber: new Map(), notes: [], bayClaims: new Map(), seq: new Map(), seqN: 0, archV: 0, archAt: new Map(), archN: 0 }; },
@@ -352,6 +392,7 @@ const INC = {
     if (e.type === 'order.archived') { archiveStep(s, o, p, e); return; }
     if (e.type === 'order.unarchived') { if (o.archived) unarchive(s, o, happened(p, e), p.reason, (Number.isInteger(p.hold) && p.hold > 0) ? p.hold : happened(p, e)); return; }
     if (o.voided && e.type === 'order.pickedup') { notes.push({ kind: 'invalid', eventId: e.id, orderId: o.id, why: 'a pickup of ' + o.number + ', which is voided' }); return; }
+    if (e.type === 'order.set' && p.set && !p.set.custId && lateFix(s, o, p, e)) return;
     if (o.voided && e.type === 'order.set' && p.set && p.set.custId) { applySet(o, { custId: p.set.custId }); return; }
     if (e.type === 'order.detailed' && p.record) { if (!(o.lines || []).length) o.lines = detailView(p).lines; return; }
     if (o.voided) return;
@@ -360,8 +401,8 @@ const INC = {
       o.status = 'split'; o.splitInto = p.into.slice(); releaseBay(o); if (o.where) { o.whereWas = o.where; o.where = null; } return;
     }
     if (e.type === 'order.reminder') { if (!o.reminders.some(function (r) { return r.id === p.reminderId; })) o.reminders.push({ id: p.reminderId, text: p.text, done: false, auto: !!p.auto, at: happened(p, e) }); return; }
-    if (e.type === 'order.reminderDone') { o.reminders.forEach(function (r) { if (r.id === p.reminderId) r.done = p.done; }); return; }
-    if (e.type === 'order.set' && o.status === 'split') { applySet(o, p.set); return; }
+    if (e.type === 'order.reminderDone') { if (p.removed === true) { o.reminders = o.reminders.filter(function (r) { return r.id !== p.reminderId; }); return; } o.reminders.forEach(function (r) { if (r.id === p.reminderId) { r.done = p.done; if (p.text) r.text = p.text; } }); return; }
+    if (e.type === 'order.set' && o.status === 'split') { applySet(o, p.set, p.was); bagsToo(s, o, p); return; }
     if (e.type === 'order.detailed' && p.splitParent) { if (o.status === 'split') applyDetail(o, p); else notes.push({ kind: 'invalid', eventId: e.id, orderId: o.id, why: 'a split drop-off\'s price on ' + o.number + ', which is not split' }); return; }
     if (o.status === 'split') { if (e.type === 'order.scanned' || e.type === 'order.bagged') notes.push({ kind: 'invalid', eventId: e.id, orderId: o.id, why: 'a ' + e.type + ' on ' + o.number + ', which is already split into its bags' }); return; }
     const up = function (to) { if (RANK[to] > RANK[o.status]) o.status = to; };
@@ -370,7 +411,7 @@ const INC = {
     }
     if (e.type === 'order.promised') { o.promise = p.promise; return; }
     if (e.type === 'order.noted') { o.note = p.note; return; }
-    if (e.type === 'order.set') { applySet(o, p.set); return; }
+    if (e.type === 'order.set') { applySet(o, p.set, p.was); bagsToo(s, o, p); return; }
     if (e.type === 'order.driverCounted') { o.driverCount = { bags: p.bags, pieces: p.pieces, at: happened(p, e), by: p.by || '' }; if (p.note) o.driverCount.note = p.note; return; }
     if (e.type === 'order.unpaidRelease') { o.unpaid = { cents: p.cents, reason: p.reason, initials: p.initials || '', followUpBy: p.followUpBy || null, review: p.review || null, at: happened(p, e), by: e.actor || null }; return; }
     if (e.type === 'order.unpaidReviewed') { if (!o.unpaid || o.unpaid.review !== 'pending') { notes.push({ kind: 'invalid', eventId: e.id, orderId: o.id, why: 'a PNP review of ' + o.number + ', which has none waiting' }); return; } o.unpaid.review = 'ok'; o.unpaid.reviewedAt = happened(p, e); o.unpaid.reviewedBy = e.actor || null; return; }
@@ -431,6 +472,7 @@ const INC = {
       const ch = newOrder(s, b.orderId, b.number, o.custId, o.store, b.lines.length, b.promise || o.promise, o.rush, o.alterations, o.id, o.receivedAt);
       applyDetail(ch, b); ch.bagKind = b.kind; ch.reminders = o.reminders.map(function (r) { return Object.assign({}, r); });
       if (o.note) ch.note = o.note;
+      if (o.fulfillSet) { ch.fulfill = o.fulfill; ch.fulfillSet = true; }
       if (isRem) ch.status = 'detailed';
       else { ch.status = 'assembled'; ch.bagOf = o.number; ch.bayWas = o.bay || o.bayWas; ch.assembledAt = happened(p, e); }
       orders.set(ch.id, ch);
@@ -499,7 +541,7 @@ function spotKeep(o) { if (o.atSpot) Object.keys(o.atSpot).forEach(function (id)
 function detectConflicts(events) { return fold(events).notes; }
 /* @order @audit — each order note in the words a person reads */
 function describe(d) {
-  if (d.kind === 'duplicate-number') return { kind: 'orders-duplicate-number', note: 'Two different orders carry number ' + d.number + '. Both are kept; tickets and pickups may confuse them. A person should renumber one.' };
+  if (d.kind === 'duplicate-number') return { kind: 'orders-duplicate-number', note: 'Two different orders carry number ' + d.number + '. Both are kept, each with its own customer, clothes and money. A scan or a search of that number can open the other one, so open these two by the customer’s name, and check the name before a pickup or a payment. To give the later one a number of its own while nothing is paid on it: void it, take it in again as a new ticket, and put the new paper with the clothes.' }    ;
   if (d.kind === 'invalid') return { kind: 'orders-invalid', note: 'Not applied: ' + d.why + '. A person should review.' };
   if (d.kind === 'orphan') return { kind: 'orders-orphan', note: 'Held: ' + d.why + '. It applies once the order arrives.' };
   if (d.kind === 'bay-conflict') return { kind: 'orders-bay-conflict', note: 'Two orders on one assembly bay: ' + d.why + '. Check bay ' + d.bay + ' and move one order\'s clothes.' };
@@ -509,6 +551,7 @@ function describe(d) {
   if (d.kind === 'orphan-piece') return { kind: 'orders-orphan-piece', note: 'Not applied: ' + d.why + '.' };
   if (d.kind === 'duplicate-pickup') return { kind: 'orders-duplicate-pickup', note: 'Handed over TWICE: ' + d.why + '. Check the payments on it — a cash or check paid twice is money to give back.' };
   if (d.kind === 'rack-moved-from') return { kind: 'orders-rack-moved-from', note: 'Two rack moves crossed: ' + d.why + '. Check where the clothes really are.' };
+  if (d.kind === 'late-fix') return { kind: 'orders-late-fix', note: 'Changed too late: ' + d.why + '. The ticket was left as it was, and no money moved. Nothing to do, unless the clothes are still here.' };
   if (d.kind === 'unarchived') return { kind: 'orders-unarchived', note: 'Back among the shop\'s orders: ' + d.why + '. It was archived; what moved it is live again.' };
   return { kind: 'orders-' + String(d.kind || 'note'), note: String(d.why || 'an order question') };
 }

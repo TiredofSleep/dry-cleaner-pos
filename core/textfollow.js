@@ -55,13 +55,14 @@ function phoneLookup(number){ var ph=digits10(number); if(ph.length!==10 || !(ty
   return fetch(SYNC.apiBase+'/api/sms/lookup?phone='+ph,{headers:{'x-dcpos-key':hubKey()}}).then(function(r){ return r.json(); }).then(function(j){ return (j&&j.ok)?(j.lineType||null):null; }).catch(function(){ return null; }); }
 /* @sms @customer */
 function autoCheckLines(c){ try{ if(!c || !(typeof SYNC!=='undefined' && SYNC.apiBase && hubKey())) return;
-  (normCustPhones(c)||[]).forEach(function(p){ if((p.type||'unknown')==='unknown' && digits10(p.number).length===10){
+  (normCustPhones(c)||[]).forEach(function(p){ if((p.type||'unknown')==='unknown' && digits10(p.number).length===10 && (c.textsOk||[]).indexOf(digits10(p.number))<0  ){
     phoneLookup(p.number).then(function(lt){ if(!lt) return; var hit=false; (normCustPhones(c)||[]).forEach(function(x){ if(digits10(x.number)===digits10(p.number)){ x.type=lt; if(lt==='landline') x.text=false; hit=true; } });
       if(hit){ c._t=hlcNow(); saveDB(true); if(lt==='landline' && typeof toast==='function') toast('☎ '+fmtPhone(p.number)+' is a landline — texts turned off automatically'); if(lt==='invalid' && typeof toast==='function') toast('❌ '+fmtPhone(p.number)+' is not a working phone number — check the digits'); } }); } }); }catch(e){} }
 /* @sms @customer — stop texting a number the carrier has told us is a landline, or that has opted out—which is what keeps us in good standing */
 function smsDisable(custId, reason, number){ if(!custId||typeof cust!=='function') return; var c=cust(custId); if(!c) return;
   var isLand=/landline|not a (valid|mobile)|(^|\D)21614(?!\d)/i.test(reason||'');
-  var d=digits10(number); if(d.length===10){ var ph=normCustPhones(c); var touched=false; ph.forEach(function(p){ if(digits10(p.number)===d){ p.text=false; if(isLand) p.type='landline'; touched=true; } }); if(touched){ c._t=hlcNow(); logEvent('Texting turned OFF (number)', fmtPhone(number)+' — '+(reason||'')+' · '+(smsCustName(custId)||'')); saveDB(true); if(typeof toast==='function') toast('⚠ '+fmtPhone(number)+(isLand?' is a landline':/texted STOP|(^|\D)21610(?!\d)/i.test(reason||'')?' texted STOP':' can\'t receive texts')+' — turned off for that number'); return; } }
+  var d=digits10(number); if(isLand && (c.textsOk||[]).indexOf(d)>=0) return;
+  if(d.length===10){ var ph=normCustPhones(c); var touched=false; ph.forEach(function(p){ if(digits10(p.number)===d){ p.text=false; if(isLand) p.type='landline'; touched=true; } }); if(touched){ c._t=hlcNow(); logEvent('Texting turned OFF (number)', fmtPhone(number)+' — '+(reason||'')+' · '+(smsCustName(custId)||'')); saveDB(true); if(typeof toast==='function') toast('⚠ '+fmtPhone(number)+(isLand?' is a landline':/texted STOP|(^|\D)21610(?!\d)/i.test(reason||'')?' texted STOP':' can\'t receive texts')+' — turned off for that number'); return; } }
     }
 /* @sms @customer */
 function numberOnFile(custId, number){ var d=digits10(number), c=d.length===10 ? cust(custId) : null; return !!c && normCustPhones(c).some(function(p){ return digits10(p.number)===d; }); }
@@ -132,7 +133,7 @@ function d10(n) { return String(n == null ? '' : n).replace(/\D/g, '').slice(-10
 function v1Cust(c) {
   const x = { id: c.id, first: c.first || '', last: c.last || '', business: c.business || '', isBusiness: !!c.isBusiness, noText: !!c.noText, noTextReason: c.noTextReason || '',
     phones: (c.phones || []).map(function (p, i) { return { id: 'ph_' + i, number: String(p.number || ''), text: p.text !== false, type: p.type || 'unknown', label: p.label || '', primary: !!p.primary }; }) };
-  if (c.phoneFix) x.phoneFix = Object.assign({}, c.phoneFix);
+  if (c.phoneFix) x.phoneFix = Object.assign({}, c.phoneFix); if (c.textsOk) x.textsOk = c.textsOk.slice();
   if (c.mergedInto) x.mergedInto = c.mergedInto;
   return x;
 }
@@ -155,14 +156,16 @@ function editOf(c2, before, after, onlyLandline) {
   if (J(after.phoneFix) !== J(before.phoneFix)) set.phoneFix = after.phoneFix;
   return set;
 }
+/* @sms @switch */
+function keptBack(status, why) { return (status === 'off' || status === 'withdrawn') && /\(stopped from a tablet\)/.test(String(why || '')); }
 /* @sms @error — the failed-texts list */
 function failedRows(texts, inbox) {
   const rows = [], bySid = Object.create(null), T = texts || {}, I = inbox || {};
   (T.list || []).forEach(function (t) { if (t.sid) bySid[t.sid] = t;
-    if (t.ackAt || t.reason === HUB_UNREACHED || !smscheck.isFailed(t.status)) return;
+    if (t.ackAt || t.reason === HUB_UNREACHED || !(smscheck.isFailed(t.status) || keptBack(t.status, t.reason))) return;
     rows.push({ id: t.id, src: 'text', cid: t.custId || '', to: t.to || '', body: t.body || '', kind: t.kind || '', status: smscheck.v1Status(t.status), err: t.reason || '', ts: t.at || 0 }); });
   (T.releasedRows || []).forEach(function (r) { if (r.sid && !bySid[r.sid]) bySid[r.sid] = r;
-    if (r.ackAt || !smscheck.isFailed(r.status)) return;
+    if (r.ackAt || !(smscheck.isFailed(r.status) || keptBack(r.status, r.error))) return;
     rows.push({ id: r.id, src: 'text', cid: r.custId || '', to: r.to || '', body: r.body || '', kind: r.kind || '', status: smscheck.v1Status(r.status), err: r.error || '', ts: r.at || 0 }); });
   const dl = I.delivery || {};
   Object.keys(dl).forEach(function (sid) { const d = dl[sid], t = bySid[sid] || {}; if (!/failed|undelivered/.test(d.status) || d.ackAt) return;

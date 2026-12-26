@@ -75,7 +75,7 @@ function openClock(empId){ return (DB.timeclock||[]).find(e=>e.empId===empId&&!e
 /* @payroll — which twice-monthly period a moment falls in */
 function payPeriodOf(ref){ const d=ref?new Date(ref):new Date(); const y=d.getFullYear(),m=d.getMonth(),day=d.getDate(); if(day<=15) return {start:new Date(y,m,1,0,0,0,0).getTime(),end:new Date(y,m,15,23,59,59,999).getTime(),label:(m+1)+'-1 – '+(m+1)+'-15-'+String(y).slice(2)}; const last=new Date(y,m+1,0).getDate(); return {start:new Date(y,m,16,0,0,0,0).getTime(),end:new Date(y,m,last,23,59,59,999).getTime(),label:(m+1)+'-16 – '+(m+1)+'-'+last+'-'+String(y).slice(2)}; }
 /* @payroll @timeclock — when a shift ended, or now if it is still running */
-function clockEnd(e){ return e.out || Date.now(); }
+function clockEnd(e){ return e.out || ((DB.employees||[]).some(function(x){ return x.id===e.empId&&x.active===false; })?e.in:Date.now()); }
 /* @payroll — hours in a period, in milliseconds, before any rounding */
 function periodHoursMs(empId,p){ let ms=0; (DB.timeclock||[]).forEach(e=>{ if(e.empId!==empId||e.voided) return; const o=clockEnd(e); const a=Math.max(e.in,p.start),b=Math.min(o,p.end); if(b>a) ms+=b-a; }); return ms; }
 /* @payroll — hours worked in a pay period */
@@ -114,7 +114,7 @@ function empHubSnapshotHTML(e){
   h+='💵 <b>'+T.payday+': '+esc(T.by||'')+' '+esc(fmtPayDate(pay.by,L))+'</b> <span class="muted">'+((new Date(p.end+1).getDate()===16)?T.payRule16:T.payRule1)+'</span>';
   var acks=pendingTimeAcks(e.id).length; if(acks) h+='<br>✍️ <b>'+acks+'</b> '+T.acksNeed;
   if(mine.length){ h+='<div style="margin-top:6px;font-size:13px"><b>'+T.myReq+'</b>';
-    mine.forEach(function(t){ h+='<div>'+esc(t.from)+(t.to&&t.to!==t.from?' → '+esc(t.to):'')+' · '+chip(t.status)+(t.reason?' <span class="muted">· '+esc(t.reason)+'</span>':'')+'</div>'; }); h+='</div>'; }
+    mine.forEach(function(t){ h+='<div>'+esc(t.from)+(t.to&&t.to!==t.from?' → '+esc(t.to):'')+' · '+chip(t.status)+(t.reason?' <span class="muted">· '+esc(t.reason)+'</span>':'')+(t.note?' <span class="muted">— '+esc(t.note)+'</span>':'')+'</div>'; }); h+='</div>'; }
   h+='<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">'+
      '<button class="back" onclick="empTimeOffModal(\''+e.id+'\')">'+T.reqBtn+'</button>'+
      '<button class="back" onclick="printTimeSlip(DB.employees.find(function(x){return x.id===\''+e.id+'\';}),openClock(\''+e.id+'\'))">'+T.printBtn+'</button>'+
@@ -154,7 +154,7 @@ function timeOffQueueHTML(){ var pend=(DB.timeOff||[]).filter(function(t){return
 /* @employee — the rights sheet in the employee's language */
 function empRights(lang){
   var L=(lang==='es'||lang==='en')?lang:ehDevLang(), T=EH_T[L];
-  var body = SHOP.RIGHTS[L==='es'?'es':'en'];
+  var body = rightsPage(L, env.minWage);
   modal(body+'<div class="row end"><button class="back" onclick="empHub()">'+T.back+'</button><button class="btn" onclick="closeModal()">'+T.close+'</button></div>','wide');
 }
 /* @print @input — repeat a character to pad a receipt column */
@@ -193,6 +193,9 @@ function setPrintSlip(empId,on){ var e=DB.employees.find(function(x){return x.id
 }
 const SHOP = require('./shop');
 const payrollM = require('./payroll');
+const MONTHS = { en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'] };
+/* @employee @docs @settings */
+function rightsPage(lang, minWage) { const l = lang === 'es' ? 'es' : 'en', w = minWage || SHOP.MIN_WAGE; if (!w) return SHOP.RIGHTS[l]; const d = String(w.asOf).split('-'); return SHOP.RIGHTS[l].split('{wage}').join('$' + (w.cents / 100).toFixed(2)).split('{asof}').join(MONTHS[l][Number(d[1]) - 1] + (l === 'es' ? ' de ' : ' ') + d[0]); }
 /* @employee @timeclock @fact @port */
 function kitFor(staff, clock, punches, timeoff, ctx) {
   const c0 = ctx || {}, emps = ((staff && staff.employees) || []).map(function (e) { const x = payrollM.v1Emp(e); x.lang = e.lang || ''; x.printSlip = !!e.printSlip; return x; });
@@ -204,8 +207,8 @@ function kitFor(staff, clock, punches, timeoff, ctx) {
       if (!(t.id in seen)) { const p = { id: t.id, empId: t.empId, from: t.from, to: t.to }; if (t.reason) p.reason = String(t.reason).slice(0, 300); facts.push({ type: 'timeoff.requested', key: t.id, payload: p }); seen[t.id] = 'pending'; }
       if (t.status !== seen[t.id] && (t.status === 'approved' || t.status === 'denied')) { facts.push({ type: 'timeoff.decided', key: t.id, payload: { id: t.id, status: t.status, by: String(t.decidedBy || '—').slice(0, 80) } }); seen[t.id] = t.status; } });
     if (facts.length && c0.onSave) c0.onSave(facts); };
-  const k = kit({ DB: { employees: emps, timeclock: payrollM.v1Timeclock(punches, clock), timeAcks: payrollM.v1Acks(punches), timeOff: offs }, can: c0.can, modal: c0.modal, closeModal: c0.closeModal, val: c0.val, toast: c0.toast, saveDB: saveDB, empHub: c0.empHub, go: c0.go, localStorage: c0.localStorage, empName: c0.empName, denyMsg: c0.denyMsg, printText: c0.printText, homeStore: c0.homeStore, window: c0.window, document: c0.document, logoHdr: c0.logoHdr, verse: c0.verse });
+  const k = kit({ DB: { employees: emps, timeclock: payrollM.v1Timeclock(punches, clock), timeAcks: payrollM.v1Acks(punches), timeOff: offs }, can: c0.can, modal: c0.modal, closeModal: c0.closeModal, val: c0.val, toast: c0.toast, saveDB: saveDB, empHub: c0.empHub, go: c0.go, localStorage: c0.localStorage, empName: c0.empName, denyMsg: c0.denyMsg, printText: c0.printText, homeStore: c0.homeStore, window: c0.window, document: c0.document, logoHdr: c0.logoHdr, verse: c0.verse, minWage: c0.minWage || null });
   k.emp = function (id) { return emps.filter(function (e) { return e.id === id; })[0] || null; };
   return k;
 }
-module.exports = { kit: kit, kitFor: kitFor };
+module.exports = { kit: kit, kitFor: kitFor, rightsPage: rightsPage };
