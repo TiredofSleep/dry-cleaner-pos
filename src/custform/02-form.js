@@ -95,7 +95,7 @@ function custNameOK(c){
   return !!(c && hasLetter(c.first) && hasLetter(c.last));
 }
 /* @customer @intake — the first-time confirm for an imported or nameless record */
-function custBumper(cid){ var c=cust(cid); if(!c){ toast('Customer not found'); return; }
+function custBumper(cid){ var c=cust(cid), many=bmpMany(c); if(!c){ toast('Customer not found'); return; }
   var opt=function(list,cur){ return (list||[]).concat(cur&&(list||[]).indexOf(cur)<0?[cur]:[]).map(function(o){ return '<option '+(cur===o?'selected':'')+'>'+esc(o)+'</option>'; }).join(''); };
   var needCard=(c.needsCard && !(c.cards||[]).length);
   modal('<div style="text-align:center"><div style="font-size:34px">📋</div><h2 style="margin:.15em 0 0">First time with this customer</h2></div>'+
@@ -104,26 +104,35 @@ function custBumper(cid){ var c=cust(cid); if(!c){ toast('Customer not found'); 
     (c.importNote?'<div style="background:#fdecea;border:1px solid #f5b7b1;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:13px">⚠️ <b>'+esc(c.importNote)+'</b></div>':'')+
     (needCard?'<div style="background:#fdecea;border:1px solid #f5b7b1;border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:13px">💳 <b>Had a card on file in the old system'+(c.cardHint?' ('+esc(c.cardHint)+')':'')+'.</b> The card number doesn\'t transfer — collect a fresh one when they\'re here: <div style="margin-top:6px"><button class="btn" onclick="closeModal();addCardOnFile(\''+cid+'\')">💳 Set up card on file</button></div></div>':'')+
     '<div class="grid2"><div><label>First</label><input id="bmpF" value="'+esc(c.first||'')+'"></div><div><label>Last</label><input id="bmpL" value="'+esc(c.last||'')+'"></div></div>'+
-    '<label>Phone</label><input id="bmpP" inputmode="tel" value="'+esc(fmtPhone(c.phone)||'')+'" onchange="bmpPhoneCheck()"><div id="bmpPmsg" class="muted" style="font-size:11px"></div>'+
+    '<label>Phone</label><input id="bmpP" inputmode="tel" value="'+esc(fmtPhone(c.phone)||'')+'" onchange="bmpPhoneCheck()"><div id="bmpPmsg" class="muted" style="font-size:11px;line-height:16px;min-height:16px"></div>'+
     (((c.route||'').trim() && !(c.address||'').trim())?'<label>🏠 Address <span class="muted">(the route needs it)</span></label><input id="bmpA" placeholder="Street, city">':'')+
     (hasStarchSplit(c)?'<div class="help" style="margin-top:6px;background:#fff8e6;border:1px solid #e8cf94;padding:6px 8px;border-radius:6px">🌾 This customer has split starch — <b>'+esc(starchLabel(c))+'</b>. The Starch box below is ignored for them; change it under ✎ Edit customer.</div>':'')+
     '<div class="grid2" style="margin-top:6px"><div><label>Starch</label><select id="bmpSt">'+opt(S().starch,c.prefs&&c.prefs.starch)+'</select></div><div><label>Pants</label><select id="bmpPa">'+opt(S().pants,c.prefs&&c.prefs.pants)+'</select></div></div>'+
-    '<div class="grid2"><div><label>Spotting</label><select id="bmpSp">'+opt(S().spotting,c.prefs&&c.prefs.spotting)+'</select></div><div><label>Reminder <span class="muted">(pops at intake &amp; pickup)</span></label><input id="bmpR" value="'+esc(c.reminder||'')+'" placeholder="e.g. call before delivery"></div></div>'+
+    '<div class="grid2"><div><label>Spotting</label><select id="bmpSp">'+opt(S().spotting,c.prefs&&c.prefs.spotting)+'</select></div><div><label>'+(many?'One more reminder <span class="muted">(their '+c.reminders.length+' stay':'Reminder <span class="muted">(pops at intake &amp; pickup')+')</span></label><input id="bmpR" maxlength="200" value="'+esc(many?'':(c.reminder||''))+'" placeholder="e.g. call before delivery"></div></div>'+
+    (bmpAsk(c)?'<label style="margin-top:10px"><input type="checkbox" id="bmpT" style="width:auto"> 💬 Ask them: may we text you when it is ready? <b>Tick only for a yes.</b></label>':'')+
     '<div class="row" style="justify-content:space-between;margin-top:14px"><button class="back" onclick="custBumperSkip(\''+cid+'\')" title="Do it later — it will ask again next time">Skip for now</button><button class="btn green big" onclick="custBumperSave(\''+cid+'\')">✓ Looks good — save</button></div>');
 }
+/* @customer — several reminders, or a long one, do not fit the small box of the first-visit check: there the box adds one and changes none */
+function bmpMany(c){ return !!c && ((c.reminders||[]).length>1 || String(c.reminder||'').length>200); }
+/* @customer @sms — brought in from a file and never asked about texts: the first-visit check asks. A STOP is never asked about here */
+function bmpAsk(c){ return !!c.noText && /^Not asked yet/.test(c.noTextReason||''); }
 /* @customer — saves the first-visit check of an imported or nameless customer */
 function custBumperSave(cid){ var c=cust(cid); if(!c){ closeModal(); return; }
   var _bf=(val('bmpF')||'').trim(), _bl=(val('bmpL')||'').trim();
   var _bw=custNameWhy(_bf,_bl); if(_bw){ toast(_bw); return; }
   var ph=(val('bmpP')||'').replace(/\D/g,'').slice(-10); var cur=String(c.phone||'').replace(/\D/g,'').slice(-10);
-  { var _twins=custAggM.twinsMade(DB.customers, c, {first:_bf, last:_bl, isBusiness:c.isBusiness, business:c.business, phones:(ph && ph!==cur)?[{number:ph}]:(c.phones||[]), phone:(ph && ph!==cur)?ph:c.phone}, c.id);
-    if(_twins.length){ var _tw=_twins[0], _typed=custAggM.twinPhones({phones:(ph && ph!==cur)?[{number:ph}]:(c.phones||[]), phone:(ph && ph!==cur)?ph:c.phone}), _sh=custAggM.twinPhones(_tw).filter(function(d){ return _typed.indexOf(d)>=0; })[0]||_tw.phone;
+  var _kept=(c.phones||[]).filter(function(p){ var d=String(p.number||'').replace(/\D/g,'').slice(-10); return d!==cur && d!==ph; }).map(function(p){ return Object.assign({},p,{primary:false}); });
+  { var _twins=custAggM.twinsMade(DB.customers, c, {first:_bf, last:_bl, isBusiness:c.isBusiness, business:c.business, phones:(ph && ph!==cur)?[{number:ph}].concat(_kept):(c.phones||[]), phone:(ph && ph!==cur)?ph:c.phone}, c.id);
+    if(_twins.length){ var _tw=_twins[0], _typed=custAggM.twinPhones({phones:(ph && ph!==cur)?[{number:ph}].concat(_kept):(c.phones||[]), phone:(ph && ph!==cur)?ph:c.phone}), _sh=custAggM.twinPhones(_tw).filter(function(d){ return _typed.indexOf(d)>=0; })[0]||_tw.phone;
       toast('🔁 '+(custName(_tw)||((_tw.first||'')+' '+(_tw.last||'')).trim())+' '+(_sh?fmtPhone(_sh)+' ':'')+'is already a customer with this name and phone — one card per person. Change the phone, or ask the owner to merge the two (Admin → Customers → 🔀 Merge). Nothing was saved.'); return; } }
   c.first=_bf; c.last=_bl;
-  if(ph && ph!==cur){ c.phone=ph; c.phones=[{id:(typeof phoneId==='function'?phoneId():uid()),number:ph,text:true,type:'unknown',label:'',primary:true}]; }
+  if(ph && ph!==cur){ c.phone=ph; c.phones=[{id:(typeof phoneId==='function'?phoneId():uid()),number:ph,text:true,type:'unknown',label:'',primary:true}].concat(_kept); }
   setPrefs(c,{starch:val('bmpSt'),pants:val('bmpPa'),spotting:val('bmpSp')});
-  c.reminder=(val('bmpR')||'').trim().slice(0,200);
+  var _rm=(val('bmpR')||'').trim().slice(0,200); if(!bmpMany(c)) c.reminder=_rm; else if(_rm){ if(c.reminders.length>=20){ toast('This customer already has 20 reminders. Change them under ✎ Edit customer.',true); return; } c.reminders=c.reminders.concat(_rm); c.reminder=c.reminders.join('\n\n'); }
+  var _bt0=document.getElementById('bmpT'); if(_bt0 && _bt0.checked && bmpAsk(c)){ c.noText=false; c.noTextReason=''; logEvent('Texting turned ON', custName(c)+' · asked at the counter · by '+(empName()||'—')); }
   var _ba=(val('bmpA')||'').trim(); if(_ba) c.address=_ba.slice(0,160);
+  var _left=String(c.importNote||'').split(' · ').filter(function(s){ var d=s.replace(/\D/g,''); return /^(Phone|E-mail) there: /.test(s) && !(ph && d.length>=7 && ph.slice(-d.length)===d); });
+  if(_left.length){ var _rs=(bmpMany(c)?c.reminders:[c.reminder].filter(Boolean)).concat(_left); if(_rs.length<=20){ c.reminders=_rs; c.reminder=_rs.join('\n\n'); } }
   c.imported=false; if(c.importNote) c.importNote=''; c.reviewedAt=Date.now(); c._t=hlcNow();
   try{ if(typeof normCustPhones==='function') normCustPhones(c); }catch(e){}
   saveDB(); logEvent('Verified imported customer', custName(c)); if(ph && ph!==cur){ try{ autoCheckLines(c); }catch(e){} }     toast('✓ Saved — thanks!'); var _bt=window.__bumperThen; window.__bumperThen=null; if(_bt){ closeModal(); _bt(); } else customerCard(cid);

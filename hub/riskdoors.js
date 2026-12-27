@@ -20,6 +20,7 @@ const DOORS = {
   'hub-restart': { what: 'restart the hub', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'The hub was not restarted.' },
   'device-off': { what: 'cut off a tablet', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'That tablet still works.' },
   'switch': { what: 'stop or start texts, e-mail, cards or the automatic work', need: 'The owner\'s PIN', owner: true, quiet: true, none: 'Nothing was changed.' },
+  'customers-in': { what: 'bring in customers from a file', need: 'The owner\'s PIN', owner: true, quiet: true, none: 'No customer was changed.' },
   reload: { what: 'reload every tablet', need: 'A manager\'s PIN', right: 'admin', quiet: true, none: 'No tablet was reloaded.' },
   'qb-connect': { what: 'connect QuickBooks', need: 'The owner\'s PIN', quiet: true, none: 'The QuickBooks link was not changed.' }
 };

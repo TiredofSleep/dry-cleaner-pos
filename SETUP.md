@@ -59,6 +59,18 @@ On the tablet, open `https://hub.yourshop.com/station/` in Chrome, give the tabl
 
 Then in **Admin**: the staff and their PINs, opening hours, the price book. Every other tablet: **Admin → Devices → Set up a phone** makes its code.
 
+## 4b. Your customers from the old system
+
+In the old system, export the customer list as a **CSV** file (from an Excel file: Save As → CSV). On a tablet: **Admin → Customers → 📥 Bring in from a file**. Pick the store and the file, look at the columns it guessed, read the list of who is left out and why, then the owner's PIN.
+
+- **Nobody is texted** unless you tick that they agreed, or the file has a yes-or-no column that says so. A column of people who said no ("Do Not Text") always wins. The first time each one comes in, the counter is asked to check their details and to ask about texts.
+- **Money does not come over.** What a customer owed, or their store credit, is a note the counter sees once. Keep the old list, and settle those in the old system or put them in by hand. Cards on file, past tickets and photos do not come over either.
+- The same file twice adds nobody twice. Two lines about one person (the same name and phone) become one.
+- Card numbers and social security numbers found in the notes are left out.
+- Wrong file? **↩ Take them back** on the same page takes out everyone the shop has not used or changed since. Do it while every tablet is online: a ticket still waiting on one would belong to somebody taken out. Nothing is erased, and the right file can go in after it.
+
+Try it with ten customers first. If your old system's file is an odd one, a Claude can turn it into a plain CSV for you: keep it on your own computer, because it is your customers' private information.
+
 ## 5. Paper
 
 Without anything more, tickets print through Chrome's print box. For printing with no box, and for two printers on one computer, set up the print helper: [setup/PRINTING.md](setup/PRINTING.md).

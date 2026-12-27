@@ -91,7 +91,7 @@ function mergePlan(v, dupeId, keeperId, x) {
   if (d.isAccount && !k.isAccount) { set.isAccount = true; takes.push('the house account'); }
   const kr = (k.reminders || []).slice(); (d.reminders || []).forEach(function (t) { if (kr.indexOf(t) < 0 && kr.length < 20) kr.push(t); }); if (kr.length !== (k.reminders || []).length) { set.reminders = kr; takes.push('reminders'); }
   const kp = (k.phones || []).map(function (p) { return Object.assign({}, p); }), seen = Object.create(null); kp.forEach(function (p) { seen[digits(p.number)] = 1; });
-  (d.phones || []).forEach(function (p) { const n = digits(p.number); if (n && !seen[n] && kp.length < 10) { kp.push(Object.assign({}, p, { primary: false })); seen[n] = 1; } });
+  (d.phones || []).forEach(function (p) { const n = digits(p.number); if (n && !seen[n] && kp.length < 10) { kp.push(Object.assign({}, p, { primary: false }, d.noText && !k.noText ? { text: false } : {})); seen[n] = 1; } });
   if (kp.length !== (k.phones || []).length) { if (!kp.some(function (p) { return p.primary; }) && kp[0]) kp[0].primary = true; set.phones = kp; const np = kp.length - (k.phones || []).length; takes.push(np === 1 ? 'a phone number' : np + ' phone numbers'); }
   { const ko = k.textsOk || [], more = (d.textsOk || []).filter(function (n) { return ko.indexOf(n) < 0; }); if (more.length) set.textsOk = ko.concat(more).slice(0, 20); }
   f.push({ type: 'customer.retired', key: dupeId, payload: { custId: dupeId, reason: ('merged into ' + nm(k) + ' · by ' + by).slice(0, 200), mergedInto: keeperId } });

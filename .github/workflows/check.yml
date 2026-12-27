@@ -17,6 +17,7 @@ jobs:
       - run: node tools/bundle.js
       - run: git diff --exit-code   # what was committed is what the pieces in src/ make
       - run: node tools/check.js
+      - run: node tools/import-check.js
       - run: node tools/pieces-check.js
   server:
     runs-on: ubuntu-24.04

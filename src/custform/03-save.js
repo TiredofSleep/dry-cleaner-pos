@@ -49,7 +49,7 @@ function saveCustomer(id, after){
   c.mainStore=Number(val('ems')); var _rs=isRouteStore(c.mainStore)||!!((c.route||'').trim()); setPrefs(c,{starch:val('est'),pants:val('epa'),spotting:val('esp'),shirt:val('esh'),jeans:val('eje'),starchSplit:val('esplit')});
   { var _rem=(window.__erem||[]).map(function(t){ return String(t||'').trim(); }).filter(Boolean); c.reminders=_rem; c.reminder=_rem.join('\n\n'); }
   c.attn=clean(val('eattn'));
-  c.route=_rs?clean(val('ert')):''; c.address=_rs?clean(val('eaddr')):''; c.routeNotes=_rs?_rn:''; c.stop=_rs?(Number(val('estop'))||0):0; c.alwaysPickup=_rs?!!(document.getElementById('eap')&&document.getElementById('eap').checked):false;
+  c.route=_rs?clean(val('ert')):''; c.address=_rs?clean(val('eaddr')):(c.address||''); c.routeNotes=_rs?_rn:''; c.stop=_rs?(Number(val('estop'))||0):0; c.alwaysPickup=_rs?!!(document.getElementById('eap')&&document.getElementById('eap').checked):false;
   var _tx=document.getElementById('etx'); if(_tx){ if(_tx.checked!==!!c.noText) logEvent('Texting '+(_tx.checked?'turned OFF':'turned ON'), c.first+' '+c.last+' · by '+(empName()||'—')); c.noText=_tx.checked; if(!_tx.checked) c.noTextReason=''; }
   if(can('customers')){ var _ea=document.getElementById('eac'); if(_ea && _ea.checked!==!!c.isAccount){ logEvent('Account status', c.first+' '+c.last+': '+(_ea.checked?'→ HOUSE ACCOUNT (no counter payment)':'→ regular')+' · by '+(empName()||'—')); c.isAccount=_ea.checked; }
     var _ebt=document.getElementById('ebt'); if(_ebt){ var _nbt=c.isAccount?'':String(_ebt.value||'');

@@ -11,7 +11,7 @@ It is the general version of a system that runs a real two-store cleaner every d
 - **Drop-off, detail, assembly, rack, pickup.** Quick drop-off tickets, piece-by-piece detail, heat-seal barcodes, assembly by scan, rack spots, split tickets, rush, alterations, redo, laundry by the pound, laundry bags.
 - **Money.** Cash drawer with counts, checks, cards, store credit, prepay, house accounts, monthly statements, refunds and voids that need the owner's PIN, sales tax by store, end-of-day.
 - **Several stores and a delivery route.** One plant, any number of counters, one route with stops, a driver's screen and signatures.
-- **Customers.** Search, history, preferences, photos, ready texts, an order-tracking page.
+- **Customers.** Bring in your list from another system (a CSV file), search, history, preferences, photos, ready texts, an order-tracking page.
 - **People.** PINs, roles, a time clock, payroll hours, checklists, a message board.
 - **Keeps working when the internet does not.** Each tablet holds its own copy and catches up by itself.
 - **Nothing is quietly changed.** Every change is a record with who and when. A mistake is corrected with another record, never erased.
@@ -20,6 +20,7 @@ It is the general version of a system that runs a real two-store cleaner every d
 
 - **Cards:** it starts with *your own card machine*. You run the card on it, then type its approval code and the card's last four digits on the screen. It can run a reader by itself only with a CardPointe merchant account.
 - **Texts, e-mail and QuickBooks** need your own accounts with those companies. They are off until you turn them on.
+- **Moving over:** customers and the price list come in from a file or a paste. Past tickets, photos, saved cards and what somebody owes do not.
 - **The delivery route runs on Wednesdays.** Another day means changing the code.
 - It is made for the United States: dollars, US phone numbers, US dates. Screens are in English, with Spanish for much of it.
 

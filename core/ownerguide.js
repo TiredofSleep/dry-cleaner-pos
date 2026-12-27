@@ -99,7 +99,7 @@ const PAGES = [
     'Today: Admin → Stores & rules → 💾 Export my data → [[⬇ Full backup (everything)]]. Keep that file on a computer that is not in the shop.',
     'Admin → Devices → [[🔄 Restart the hub]] after closing. The backup runs again by itself within the hour, and the alarm says so if it fails again.',
     'If it says the copies are not being collected: the computer that collects them is off. Turn it on, sign in, and leave it on for an hour.',
-    'Not cured in two days: "A person who knows servers". Give them v2/SETUP.md.'] },
+    'Not cured in two days: "A person who knows servers". Give them SETUP.md.'] },
   { id: 'server-care', title: 'An alarm about the server\'s weekly updates or a security look', kinds: ['os-update-failed', 'os-update', 'os-updates-overdue', 'shop-files-open', 'seal', 'weekly-audit', 'compare'], steps: [
     'The shop can go on. The server updates itself every Sunday at 3:30 AM and restarts by itself when it must.',
     'One failed week is often the internet. Wait for the next Sunday. If no new alarm comes, it is cured.',
@@ -123,7 +123,7 @@ const PAGES = [
   { id: 'person', title: 'A person who knows servers', kinds: [], steps: [
     'Any freelance "Linux server" person can work on this. It is one program on one small server, with its own instructions.',
     'Give them: the sign-in to ' + HOST + ' (add them as a team member there, do not share your password) and read access to the code on GitHub.',
-    'Tell them to start with v2/CLAUDE.md, then v2/SETUP.md. The hub is the service ' + SHOP.SERVICE + '; its log: journalctl -u ' + SHOP.SERVICE + ' -n 100',
+    'Tell them to start with CLAUDE.md, then SETUP.md. The hub is the service ' + SHOP.SERVICE + '; its log: journalctl -u ' + SHOP.SERVICE + ' -n 100',
     'They never need: a customer list, a PIN, or the backup passphrase, unless the server itself is lost. The passphrase is in your password manager. Without it no backup can be opened.',
     'Take their access away when they are done.'] },
   { id: 'people', title: 'Someone starts, or leaves', kinds: ['timefix-', 'timeoff-', 'no-owner', 'staff-note', 'late-punch'], steps: [
@@ -139,6 +139,11 @@ const PAGES = [
     'The days the plant cleans, and how soon a rush is ready there, are under Shop rules on the same page. Then [[Save the rules]].',
     'A drawer\'s start: the same Shop rules. A drawer already open keeps what it opened with. The new start begins at its next check-out.',
     'A store that closes: hand out or move its clothes, set its tablets to another store, then [[Close this store for good]]. Nothing is deleted, and the same button brings it back.'] },
+  { id: 'bring-in', title: 'Bring in customers from another system', kinds: [], steps: [
+    'In the old system, export the customer list as a CSV file. Keep it: what people owed does not come over.',
+    'Admin → Customers → [[📥 Bring in from a file]]. Pick the store and the file, check the columns, read who is left out, then your PIN.',
+    'Nobody is texted until they say yes. The counter asks on their first visit.',
+    'The wrong file? [[↩ Take them back]] on the same page takes out everyone the shop has not used or changed since.'] },
   { id: 'itself', title: 'What runs by itself, and when', kinds: [], steps: [
     'Every hour: a copy of all records, locked, ready to be collected by your office computer. Every week the newest copy is opened to prove it works.',
     'Mornings: the card deposits are checked, and held texts go out when a store opens. Evenings: a look for card charges made twice, and for customers who were never told their clothes are ready.',
@@ -147,7 +152,7 @@ const PAGES = [
     'You hear by e-mail only when something needs you. Everything else waits on Admin → Devices.'] },
   { id: 'yearly', title: 'Once a year, an hour with a person who knows servers', kinds: [], steps: [
     'The program under the hub is called Node.js, and it needs safety fixes. ' + SHOP.NODE_CARE,
-    'Have them bring the shop back from a backup onto a spare server, following v2/SETUP.md. It proves the backup and the passphrase, and that somebody besides you can do it.',
+    'Have them bring the shop back from a backup onto a spare server, following SETUP.md. It proves the backup and the passphrase, and that somebody besides you can do it.',
     'Have them read the newest weekly audit, and the open alarms.'] },
   { id: 'monthly', title: 'Five minutes, once a month', kinds: [], steps: [
     'Admin → Devices: read every open alarm. Follow its page, then [[✓ Seen]].',

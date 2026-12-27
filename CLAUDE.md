@@ -9,7 +9,7 @@ This runs a shop that takes real money. Setting up a new shop: follow [SETUP.md]
 3. **Never change a live shop's records by hand** or with a script against its database. Use the app's own screens.
 4. **Refunds, voids and write-offs are the owner's**, with their PIN. Never charge or refund from a guess.
 5. **Never print, store or repeat** a PIN, a key, a card number or a customer's details.
-6. After any change: `node tools/bundle.js` (it joins the pieces and builds the tablets' file), then `node tools/check.js`. Put it live after closing, with `setup/server.sh`. Look at the shop the next morning.
+6. After any change: `node tools/bundle.js` (it joins the pieces and builds the tablets' file), then `node tools/check.js` and `node tools/import-check.js`. Put it live after closing, with `setup/server.sh`. Look at the shop the next morning.
 7. Everything a person typed goes through `esc()` before it reaches a page.
 
 ## Working without reading everything
@@ -35,6 +35,7 @@ This is a big program kept in small files, so that a small Claude plan can work 
 | The route and the driver | `src/app/34`, `35`, `src/routedoor/`, `src/route/`, `src/vanscan/` |
 | Tickets, tags, receipts | `core/print.js`, `src/app/36-printing.js` |
 | Customers | `src/custform/`, `src/app/12-customers.js`, `aggregates/customers.js` |
+| Bringing in customers from a file | `core/custimport.js`, `hub/customersin.js`, `src/app/40a-customer-import.js`; its check: `node tools/import-check.js` |
 | Texts and e-mail | `hub/smsgate.js`, `core/texts.js`, `src/server/02` and `03`, `src/services/02-reminders.js` |
 | The office screens | `src/app/37` to `46` |
 | Payroll and the time clock | `src/payroll/`, `src/app/06-time-clock.js`, `aggregates/timeclock.js` |

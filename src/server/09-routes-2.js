@@ -24,6 +24,8 @@
     { method: 'POST', path: '/v2/owner/restart', auth: 'grant', door: 'hub-restart', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.restart(j, dr)); return; } },
     { method: 'POST', path: '/v2/owner/cut-off', auth: 'grant', door: 'device-off', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.cutOff(j, dr)); return; } },
     { method: 'POST', path: '/v2/owner/switch', auth: 'grant', door: 'switch', body: true, handler: function (url, req, res, j, dr) { send(res, 200, ownerDoors.stop(j, dr)); return; } },
+    { method: 'POST', path: '/v2/customers-in', auth: 'grant', door: 'customers-in', body: true, handler: function (url, req, res, j, dr) { send(res, 200, require('./customersin').add(j, dr, { hub: hub, doors: doors, record: services.recordWhole, log: doorLog })); return; } },
+    { method: 'POST', path: '/v2/customers-back', auth: 'grant', door: 'customers-in', body: true, handler: function (url, req, res, j, dr) { send(res, 200, require('./customersin').back(j, dr, { hub: hub, doors: doors, record: services.recordWhole, log: doorLog })); return; } },
     { method: 'POST', path: '/v2/reload-all', auth: 'grant', door: 'reload', body: true, handler: function (url, req, res, j, dr) {
         const rd = doors.check('reload', j.grant, dr.station, {}); if (!rd.ok) { send(res, 200, { ok: false, refused: rd.refused, error: rd.refused, pin: true, door1093: 'reload' }); return; }
         RELOAD = { at: Date.now(), by: String((rd.who && rd.who.name) || j.by || dr.station || '').slice(0, 60), note: String(j.note || '').slice(0, 200) };

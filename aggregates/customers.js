@@ -78,8 +78,9 @@ registry.registerType('customer.created', { creates: ['custId'], aggregate: AGG,
     if (!isStr(p.custId)) return 'custId is required';
     if (!isStr(String(p.first || '').trim(), 60) && !isStr(String(p.last || '').trim(), 60) && !isStr(String(p.business || '').trim(), 100)) return 'a customer needs a name or a business';
     if (p.src != null && !isStr(p.src, 120)) return 'src is a short provenance note';
+    if (p.lines != null && !(Array.isArray(p.lines) && p.lines.length <= 300 && p.lines.every(function (x) { return /^[0-9a-z]{14}$/.test(x); }))) return 'lines are the marks of the other lines of the file this customer came from';
     if (p.textsOk != null) return 'textsOk is said by the owner, on a customer already on file';
-    const keys = Object.keys(p).filter(function (k) { return k !== 'custId' && k !== 'src'; });
+    const keys = Object.keys(p).filter(function (k) { return k !== 'custId' && k !== 'src' && k !== 'lines'; });
     for (let i = 0; i < keys.length; i++) { if (p[keys[i]] == null) continue; const bad = fieldError(keys[i], p[keys[i]]); if (bad) return bad; }
     return null; } });
 registry.registerType('customer.edited', { aggregate: AGG, tier: 'immediate',

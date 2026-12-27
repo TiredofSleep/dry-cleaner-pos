@@ -25,6 +25,7 @@ FILES.push('core/board.js');
 FILES.push('core/changewords.js');
 FILES.push('core/shopform.js');
 FILES.push('core/ticketfix.js');
+FILES.push('core/custimport.js');   /* @customer */
 FILES.push('station/views.js');
 FILES.push('station/record.js');
 
@@ -56,6 +57,7 @@ function build() {
     'G.V2.update = R("core/update.js");\n' +
     'Object.assign(G.V2, { paydesk: R("core/paydesk.js"), cardedit: R("core/cardedit.js") });\n' +
     'Object.assign(G.V2, { ticketfix: R("core/ticketfix.js") });\n' +
+    'G.V2.custimport = R("core/custimport.js");\n' +
     'G.V2.textwords = R("core/textwords.js");\n' +
     'G.V2.setupcode = R("core/setupcode.js");\n' +
     'G.V2.pickinbox = R("core/pickinbox.js");\n' +

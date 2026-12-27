@@ -1,6 +1,6 @@
 {
  "station/app.js": {
-  "is": "0c81bdd55e45d331",
+  "is": "284a77debdab117e",
   "pieces": [
    "01-basics.js",
    "02-trail-and-start.js",
@@ -42,6 +42,7 @@
    "38-office-payroll.js",
    "39-office-customers.js",
    "40-office-lists.js",
+   "40a-customer-import.js",
    "41-office-hub.js",
    "42-office-cards.js",
    "43-office-prices.js",
@@ -55,7 +56,7 @@
   ]
  },
  "hub/server.js": {
-  "is": "2c99473463157b95",
+  "is": "2300b01c9a00c13c",
   "pieces": [
    "01-start.js",
    "02-doors-and-texts.js",
@@ -162,7 +163,7 @@
   ]
  },
  "core/custform.js": {
-  "is": "3864e36c61bb411e",
+  "is": "7af9f8d0cc7baa46",
   "pieces": [
    "01-basics.js",
    "02-form.js",
