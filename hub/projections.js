@@ -1,5 +1,5 @@
 'use strict';
-const registry = require('../core/registry');
+const registry = require('../core/registry'), hubfollow = require('./hubfollow');
 
 const MAP_DOORS = ['set', 'delete', 'clear'], SET_DOORS = ['add', 'delete', 'clear'];
 
@@ -26,11 +26,15 @@ function frozenCopy(v) {
   return c(v);
 }
 
-/* @hub @fold — the hub's one read model */
-function projectionsFor(src) {
-  const followers = new Map(), memo = new Map(), counts = Object.create(null), handsFns = new Map();
+/* @hub @fold — the hub's one read model over its record */
+function projectionsFor(log, o) {
+  const followers = new Map(), memo = new Map(), counts = Object.create(null), handsFns = new Map(), own = new Map();
   /* @hub @fold — the aggregate's fold reads only its own facts */
-  function ownFacts(def) { return !!(def && def.inc && typeof def.inc.accepts !== 'function'); }
+  function ownFacts(agg, def) {
+    if (own.has(agg)) return own.get(agg);
+    const inc = def && def.inc, yes = !!inc && (typeof inc.accepts !== 'function' || !registry.allTypes().some(function (t) { return t.aggregate !== agg && inc.accepts({ type: t.type, aggregate: t.aggregate, payload: {} }); }));
+    own.set(agg, yes); return yes;
+  }
   /* @hub @fold — whether the aggregate's view hands out a function */
   function fnsIn(agg, def) {
     if (handsFns.has(agg)) return handsFns.get(agg);
@@ -39,47 +43,40 @@ function projectionsFor(src) {
     handsFns.set(agg, any); return any;
   }
   /* @hub @fold — whether an aggregate is followed one fact at a time */
-  function follows(agg) { const def = registry.aggregate(agg); return ownFacts(def) && !fnsIn(agg, def); }
+  function follows(agg) { return ownFacts(agg, registry.aggregate(agg)); }
   /* @hub @fold — one aggregate's count of views built and handed out again */
   function countOf(agg) { return counts[agg] || (counts[agg] = { builds: 0, hits: 0 }); }
+  /* @hub @fold — the one follower of an aggregate, made when first asked for */
+  function followerOf(agg) { let f = followers.get(agg); if (!f) { f = hubfollow.followLog(registry.aggregate(agg).inc, agg, log, o); followers.set(agg, f); } return f; }
   /* @hub @fold — the follower's own answer now, every fact filed so far stepped in */
-  function live(agg) {
-    if (!follows(agg)) return null;
-    let f = followers.get(agg);
-    if (!f) { f = { log: src.log(agg), fw: src.follower(registry.aggregate(agg), agg) }; followers.set(agg, f); }
-    if (typeof src.freeze === 'function') src.freeze();
-    const v = f.fw(f.log); f.fed = f.log.size();
-    return v;
-  }
+  function live(agg) { return follows(agg) ? followerOf(agg)() : null; }
   /* @hub @fold */
-  function state(agg) {
-    if (!follows(agg)) return null;
-    let f = followers.get(agg);
-    if (!f) { f = { log: src.log(agg), fw: src.follower(registry.aggregate(agg), agg) }; followers.set(agg, f); }
-    if (typeof f.fw.peek !== 'function') return null;
-    if (typeof src.freeze === 'function') src.freeze();
-    const st = f.fw.peek(f.log); f.fed = f.log.size();
-    return st;
-  }
+  function state(agg) { return follows(agg) ? followerOf(agg).peek() : null; }
+  /* @hub @fold — which facts an aggregate's answer was worked out from */
+  function keyOf(agg, def) { return (ownFacts(agg, def) ? 'a' + log.aggHead(agg) : 'h' + log.head()) + '/' + log.gen(); }
+  /* @hub @fold @audit — an aggregate's conflict notes now */
+  function notes(agg) { const m = memo.get(agg), v = m && m.k === keyOf(agg, registry.aggregate(agg)) ? m.v : live(agg); return (v && v.notes) || []; }
   /* @hub @fold — what the aggregate's fold answers over every fact now, frozen and shared */
   function view(agg) {
     const def = registry.aggregate(agg); if (!def) throw new Error('hub/projections: no aggregate "' + agg + '"');
-    const fol = follows(agg), k = ownFacts(def) ? 'a' + src.head(agg) : 'h' + src.headAll(), m = memo.get(agg), n = countOf(agg);
+    const k = keyOf(agg, def), m = memo.get(agg), n = countOf(agg);
     if (m && m.k === k) { n.hits++; return m.v; }
-    const v = frozenCopy(fol ? live(agg) : def.fold(src.all()));
+    let v;
+    if (!follows(agg)) v = frozenCopy(def.fold(log.all()));
+    else if (fnsIn(agg, def)) v = frozenCopy(def.inc.view(frozenCopy(state(agg))));
+    else { v = frozenCopy(live(agg)); followerOf(agg).forget(); }
     memo.set(agg, { k: k, v: v }); n.builds++;
     return v;
   }
-  /* @hub @fold — start one aggregate again */
-  function reset(agg) { if (agg == null) { followers.clear(); memo.clear(); return; } followers.delete(agg); memo.delete(agg); }
-  /* @hub @fold — facts taken back off the end */
-  function cutBack() {
-    followers.forEach(function (f, agg) { if ((f.fed || 0) > f.log.size()) followers.delete(agg); });
-    memo.forEach(function (m, agg) { const def = registry.aggregate(agg); if (m.k !== (ownFacts(def) ? 'a' + src.head(agg) : 'h' + src.headAll())) memo.delete(agg); });
-  }
+  /* @hub @fold @startup */
+  function prime(e) { if (registry.aggregate(e.aggregate) && follows(e.aggregate)) followerOf(e.aggregate).prime(e); }
+  /* @hub @fold @startup — the start's read is over */
+  function primed() { followers.forEach(function (f) { f.primed(); }); }
   /* @hub @fold @proof — per aggregate */
   function stats() { const out = Object.create(null); Object.keys(counts).forEach(function (a) { out[a] = { builds: counts[a].builds, hits: counts[a].hits, followed: follows(a), live: followers.has(a) }; }); return out; }
-  return { view: view, live: live, state: state, follows: follows, reset: reset, cutBack: cutBack, stats: stats };
+  /* @hub @fold @proof — what every follower did and holds */
+  function followed() { const out = Object.create(null); followers.forEach(function (f, a) { out[a] = Object.assign({}, f.stats, f.held()); }); return out; }
+  return { view: view, live: live, state: state, notes: notes, follows: follows, prime: prime, primed: primed, stats: stats, followed: followed };
 }
 
 module.exports = { projectionsFor: projectionsFor, frozenCopy: frozenCopy };

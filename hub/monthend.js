@@ -118,8 +118,8 @@ function monthEndFor(o) {
   const mailOk = function () { return !!(o.mail && o.mail.on && o.mail.configured && o.mail.configured()); };
   /* @ar @report — one month-end rehearsal on the facts as they are now */
   function run(alert) {
-    const ev = o.events(), book = need('aggregates/pricebook').fold(ev), orders = need('aggregates/orders').fold(ev).orders, customers = need('aggregates/customers').fold(ev).customers;
-    const arK = need('core/ar').kitFor(book, orders, customers, need('aggregates/money').fold(ev), need('aggregates/till').fold(ev), need('aggregates/collections').fold(ev), {});
+    const R = require('./readings').readingsOf(o.events()), book = R.view('pricebook'), orders = R.view('orders').orders, customers = R.view('customers').customers;
+    const arK = need('core/ar').kitFor(book, orders, customers, R.view('money'), R.view('till'), R.view('collections'), {});
     const lines = []; let mailed = null;
     const deliver = function (j) { if (!j || !j.to) return Promise.resolve({ ok: false, error: 'no owner address on the hub (DCPOS_SMTP_BCC)' }); if (!o.mail) return Promise.resolve({ ok: false, off: true, error: 'no mail' });
       return Promise.resolve(o.mail.send({ to: [j.to], subject: j.subject, html: j.html })); };

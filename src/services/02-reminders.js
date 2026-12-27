@@ -97,7 +97,7 @@
       const told = F.orders.filter(function (x) { return x.custId === o.custId && x.status === 'ready' && !x.voided; }).map(function (x) { return x.id; });
       told.concat([o.id]).forEach(function (id) { triedMemo[id] = 1; });
       await textOut('ready', o.custId, d, told); n++;
-      if (!d.sent && d.reason === texts.NO_TEXTABLE) { const cr = texts.callRequest(o, F.customers, F.orders, need('aggregates/inbox').fold(F.ev), nowMs()); if (cr) record('inbox.message', cr.id, cr); }
+      if (!d.sent && d.reason === texts.NO_TEXTABLE) { const cr = texts.callRequest(o, F.customers, F.orders, aggFold('inbox'), nowMs()); if (cr) record('inbox.message', cr.id, cr); }
     }
     return n;
   }
@@ -209,13 +209,13 @@
   function autoClose() { const B0 = bookNow(), t = String((B0.autoClose && B0.autoClose.time) || '21:00'), d = new Date(nowMs()), two = function (n) { return String(n).padStart(2, '0'); };
     if (two(d.getHours()) + ':' + two(d.getMinutes()) < t) return 'waiting';
     if (B0.lastAutoClose === d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate())) return 'nothing to close';
-    const F = folds(), prodM = need('core/production'), prod = need('aggregates/production').fold(F.ev);
+    const F = folds(), prodM = need('core/production'), prod = aggFold('production');
     const facts = []; prodM.kitFor({ orders: F.orders, money: F.money, pricebook: F.book }, prod, { autoAllowed: function () { return true; }, empName: function () { return 'the hub (auto-close)'; }, wsName: function () { return 'hub'; },
       onSave: function (fs2) { fs2.forEach(function (f) { facts.push(f); record(f.type, f.key, f.payload); }); } }).autoCloseCheck();
     return facts.length ? facts.length + ' facts' : 'nothing to close'; }
-  const archiveJob = need('hub/archive').archiveJobFor({ on: on, record: record, recordBatch: o.recordBatch || null, readFacts: function () { return readFacts(hub); },
+  const archiveJob = need('hub/archive').archiveJobFor({ on: on, record: record, recordBatch: o.recordBatch || null, readFacts: function () { return readingsNow(hub); },
     claims: o.claims || need('hub/hubjobs').claimsFile(o.dataDir || null), now: nowMs, days: o.archiveDays, minCustomers: o.archiveMinCustomers });
-  const archiveWatch = need('hub/archive').moneyWatchFor({ readFacts: function () { return readFacts(hub); }, ordersView: hub.view ? function () { return hub.view('orders'); } : null  , recordBatch: o.recordBatch || function (list) { list.forEach(function (x) { record(x.type, x.key, x.payload); }); return list.length; } });
+  const archiveWatch = need('hub/archive').moneyWatchFor({ readFacts: function () { return readingsNow(hub); }, ordersView: hub.view ? function () { return hub.view('orders'); } : null  , recordBatch: o.recordBatch || function (list) { list.forEach(function (x) { record(x.type, x.key, x.payload); }); return list.length; } });
   let busy = false, lastSweep = 0;
   /* @hub @sms @archive @storage — once a minute */
   async function tick() {

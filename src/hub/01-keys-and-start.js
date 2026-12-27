@@ -3,10 +3,8 @@
 const crypto = require('crypto');
 const registry = require('../core/registry');
 const ev = require('../core/event');
-const incfold = require('../core/incfold');
+const factlog = require('./factlog');
 const projections = require('./projections');
-/* @hub @fold */
-const HUB_FOLLOW = { keep: 1 };
 const NOTES_ONLY = /^function\s*[\w$]*\s*\(\s*([\w$]+)\s*\)\s*\{\s*return\s+fold\(\s*\1\s*\)\.notes;?\s*\}$/;
 
 const MAX_BUNDLE_IN = 1000;
@@ -25,10 +23,14 @@ function howFar(ms) { const a = Math.abs(Number(ms) || 0); return a >= 86400000 
 function newEpoch() { return 'hub-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'); }
 /* @hub @permission */
 function tokenHash(t) { return crypto.createHash('sha256').update(String(t), 'utf8').digest('hex'); }
-/* @hub @fact — freeze a fact and everything inside it */
-function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.keys(o).forEach(function (k) { deepFreeze(o[k]); }); } return o; }
 /* @hub @station — a station id the hub accepts */
 function goodStationId(s) { return typeof s === 'string' && s.length > 0 && s.length <= 64 && s.indexOf('/') < 0; }
+
+/* @hub @storage @error */
+function markedReads(reads, ok) { const out = {}; Object.keys(reads).forEach(function (k) { out[k] = typeof reads[k] !== 'function' ? reads[k] : function () { try { const a = reads[k].apply(reads, arguments); ok(); return a; } catch (e) { try { e.storeRead = true; } catch (x) {} throw e; } }; }); return out; }
+
+/* @hub @fact @storage — why the store could not keep a fact under this id, or null */
+function idError(id) { return id.indexOf('\0') >= 0 || !id.isWellFormed() ? 'its id holds a character the store cannot keep' : null; }
 
 /* @hub @sync @storage — the one authority */
 function makeHub(opts) {
@@ -38,36 +40,36 @@ function makeHub(opts) {
   const persist = opts.persist || null;
   const authority = typeof opts.authority === 'function' ? opts.authority : null;
   let epoch = opts.epoch || null;
-  const master = [], byId = new Map();
-  let head = 0;
   const devices = new Map();
   const cursors = new Map();
   const alerts = [], alertKeys = new Set(), warnings = [];
-  let persistError = null, storeUnreadable = null, quarantinedRows = 0;
+  let persistError = null, storeUnreadable = null, quarantinedRows = 0, readTrouble = null;
   let stranger = null, strangerToldAt = 0;
   const factMax = opts.factMax > 0 ? opts.factMax : FACT_MAX, pullBytes = opts.pullBytes > 0 ? opts.pullBytes : PULL_BYTES;
   const sizes = new WeakMap();
   /* @hub @sync */
   function bytesOf(e) { let n = sizes.get(e); if (n == null) { n = Buffer.byteLength(JSON.stringify(e), 'utf8'); sizes.set(e, n); } return n; }
-  const byAgg = new Map(), aggPos = new Map();
-  const proj = projections.projectionsFor({ log: function (agg) { return { size: function () { const l = byAgg.get(agg); return l ? l.length : 0; }, since: function (n) { const l = byAgg.get(agg); return l ? l.slice(n) : []; } }; },
-    follower: function (def, agg) { return incfold.follower(def.inc, agg, HUB_FOLLOW); }, head: function (agg) { return aggPos.get(agg) || 0; }, headAll: function () { return head; }, all: function () { return facts(); }, freeze: function () { freezeAll(); } });
+  const fileReads = persist && persist.reads && typeof persist.reads.loadMeta === 'function' ? markedReads(persist.reads, function () { readTrouble = null; }) : null;
+  const logOver = function (reads) { return factlog.factLog(reads, { epoch: function () { return epoch; }, altered: function () { rowAltered(); } }); };
+  let log = logOver(fileReads || factlog.listReads());
+  let proj = projections.projectionsFor(log);
   const readers = opts.sharedViews !== false ? { live: proj.live, view: proj.view, state: proj.state } : null;
-  let frozenUpTo = 0, conflictTimer = null, lastCheckMs = 0; const conflictPending = new Set();
-  let countedUpTo = 0; const perStation = new Map();
+  let conflictTimer = null, lastCheckMs = 0; const conflictPending = new Set();
   const conflictDelayMs = (Number(opts.conflictDelayMs) > 0) ? Number(opts.conflictDelayMs) : 0;
 
-  /* @hub @storage — the whole state the hub saves */
-  function snapshot() {
-    return { epoch: epoch, head: head, master: master, devices: Array.from(devices.entries()), cursors: Array.from(cursors.entries()), alerts: alerts, alertKeys: Array.from(alertKeys) };
+  /* @hub @storage — what one save hands the store */
+  function snapshot(more) {
+    const s = { epoch: epoch, head: more.length ? more[more.length - 1].pos : log.head(), devices: Array.from(devices.entries()), cursors: Array.from(cursors.entries()), alerts: alerts, alertKeys: Array.from(alertKeys) };
+    if (log.withMore) s.master = log.withMore(more); else { s.facts = more; if (alteredUnder === epoch) s.keepMarked = true; }
+    return s;
   }
-  /* @hub @storage — one save of the hub's whole state */
-  function saveOnce() {
+  /* @hub @storage — one save of the hub's state and the facts it is about to take */
+  function saveOnce(more) {
     if (alerts.length > ALERT_KEEP) alerts.splice(0, alerts.length - ALERT_KEEP);
     if (!(persist && typeof persist.save === 'function')) return true;
     if (storeUnreadable) return false;
     try {
-      const res = persist.save(snapshot());
+      const res = persist.save(snapshot(more || []));
       if (res && typeof res.then === 'function') { persistError = 'persist.save returned a Promise — the hub needs a SYNCHRONOUS store; durability before witness cannot wait on a callback'; return false; }
       if (res === false) { persistError = 'persist.save returned false'; return false; }
       persistError = null; return true;
@@ -75,8 +77,8 @@ function makeHub(opts) {
   }
   let persistSince = null;
   /* @hub @storage @error */
-  function save() {
-    const ok = saveOnce();
+  function save(more) {
+    const ok = saveOnce(more);
     if (!ok && persistError && persistSince == null) { persistSince = hubNow(); try { console.error('  ⛔ the hub store refused a write: ' + persistError); } catch (e) {}
       try { notify({ key: 'store-refusing:' + persistSince, kind: 'store-refusing', ts: persistSince, note: 'The hub could not save (' + persistError + '). The tablets keep their own work and retry, but nothing reaches the other counters and the hub\'s automatic work waits until the store takes writes again. Check the disk.' }); } catch (e) {} }
     else if (ok && persistSince != null) { const was = persistSince; persistSince = null; try { notify({ key: 'store-recovered:' + hubNow(), kind: 'store-recovered', ts: hubNow(), note: 'The hub store takes writes again (it refused them from ' + new Date(was).toISOString() + ').' }); } catch (e) {} }
@@ -84,6 +86,25 @@ function makeHub(opts) {
   }
   /* @hub @storage */
   function retrySave() { if (storeUnreadable) return false; if (!persistError) return true; return save(); }
+  let alteredTimer = null, alteredUnder = null;
+  /* @hub @storage @error — the store could not be read just now */
+  function readFailed(e) {
+    const now = hubNow(), why = String((e && e.message) || e); readTrouble = why;
+    try { console.error('  ⛔ the hub store could not be read: ' + why); } catch (x) {}
+    raise({ key: 'store-read-failed:' + Math.floor(now / 3600000), kind: 'store-refusing', note: 'The hub could not read its store (' + why + '). The tablets keep their own work and retry. Check the disk; if this comes back, restore the newest good copy (v2/SETUP.md).' });
+  }
+  /* @hub @storage @error — why the store cannot be read now, or null */
+  function readError() { if (readTrouble) { const why = readTrouble; try { log.hashes(0, log.head(), 1); } catch (e) { readTrouble = why; } } return readTrouble; }
+  /* @hub @storage @error — run one request */
+  function orRetry(run, retry) { try { return run(); } catch (e) { if (!e || !e.storeRead) throw e; readFailed(e); return retry(); } }
+  /* @hub @storage @error — a row read just now no longer matches its own hash */
+  function rowAltered() { if (alteredTimer) return; alteredTimer = setImmediate(function () { alteredTimer = null; try { orRetry(settleAltered, function () { return false; }); } catch (e) { warnings.push('a damaged row could not be set aside: ' + String((e && e.message) || e)); } }); if (alteredTimer.unref) alteredTimer.unref(); }
+  /* @hub @storage @sync — the altered rows leave the record and the hub takes a new identity, so any tablet that still holds them offers them again */
+  function settleAltered() {
+    const n = log.takeOut(); if (n) { quarantinedRows += n; alteredUnder = epoch; }
+    if (alteredUnder !== epoch) return true;
+    return !!takeNewEpoch('store-inconsistent', 'The hub store holds ' + quarantinedRows + ' row(s) that no longer match their own hash (changed where they lie). They were set aside, never served.');
+  }
   /* @hub @error — each alert told out as a copy */
   function tell(list) { list.forEach(function (a) { try { notify(clone(a)); } catch (e) {} }); }
   /* @hub @error — stages an alert once */
@@ -95,30 +116,38 @@ function makeHub(opts) {
   /* @hub @error — one alert staged, saved, then told */
   function raise(a) { const st = []; stageAlert(st, a); if (!st.length) return; applyAlerts(st); if (save()) tell(st); else unapplyAlerts(st); }
 
+  /* @hub @storage @startup */
+  function readNothing(e, epoch0) { epoch = epoch0; quarantinedRows = 0; const none = logOver(factlog.listReads()); log = none; proj = projections.projectionsFor(none); storeUnreadable = 'the hub store could not be read (' + String((e && e.message) || e) + ')';
+    alerts.push({ key: 'store-unreadable', kind: 'store-unreadable', ts: hubNow(), note: storeUnreadable + ' — this hub witnesses nothing and overwrites nothing until an operator restores it.' }); alertKeys.add('store-unreadable'); }
   (function load() {
     if (!(persist && typeof persist.load === 'function')) return;
-    let st;
-    try { st = persist.load(); }
-    catch (e) { storeUnreadable = 'the hub store could not be read (' + String((e && e.message) || e) + ')'; alerts.push({ key: 'store-unreadable', kind: 'store-unreadable', ts: hubNow(), note: storeUnreadable + ' — this hub witnesses nothing and overwrites nothing until an operator restores it.' }); alertKeys.add('store-unreadable'); return; }
+    let st; const epoch0 = epoch;
+    try { st = fileReads ? fileReads.loadMeta() : persist.load(); }
+    catch (e) { readNothing(e, epoch0); return; }
     if (st == null) return;
     if (typeof st !== 'object' || Array.isArray(st)) { storeUnreadable = 'the hub store is not a snapshot'; alerts.push({ key: 'store-unreadable', kind: 'store-unreadable', ts: hubNow(), note: storeUnreadable + ' — witnessing nothing; nothing was overwritten.' }); alertKeys.add('store-unreadable'); return; }
-    let consistent = true, maxPos = 0;
+    let consistent = true;
     epoch = (typeof st.epoch === 'string' && st.epoch) ? st.epoch : epoch;
-    (Array.isArray(st.master) ? st.master : []).forEach(function (e) {
-      const pos = e ? Number(e.pos) : NaN;
-      if (!e || !ev.verify(e) || byId.has(e.id) || !Number.isInteger(pos) || pos < 1) { quarantinedRows++; consistent = false; return; }
-      e.pos = pos; e.epoch = epoch; master.push(e); byId.set(e.id, e); if (pos > maxPos) maxPos = pos;
-    });
-    master.sort(function (a, b) { return a.pos - b.pos; });
-    master.forEach(fileByAgg);
-    if ((Number(st.head) || 0) !== maxPos || new Set(master.map(function (e) { return e.pos; })).size !== master.length) consistent = false;
-    head = maxPos;
+    if (fileReads) {
+      try { quarantinedRows = log.boot(proj.prime); proj.primed(); }
+      catch (e) { readNothing(e, epoch0); return; }
+    } else {
+      const list = [], ids = new Set();
+      (Array.isArray(st.master) ? st.master : []).forEach(function (e) {
+        const pos = e ? Number(e.pos) : NaN;
+        if (!e || !ev.verify(e) || ids.has(e.id) || !Number.isInteger(pos) || pos < 1) { quarantinedRows++; return; }
+        const own = Object.isFrozen(e) ? Object.assign({}, e) : e; own.pos = pos; own.epoch = epoch; list.push(own); ids.add(own.id);
+      });
+      list.sort(function (a, b) { return a.pos - b.pos; }); log.admit(list);
+      if (new Set(list.map(function (e) { return e.pos; })).size !== list.length) consistent = false;
+    }
+    if (quarantinedRows || (Number(st.head) || 0) !== log.head()) consistent = false;
     (Array.isArray(st.devices) ? st.devices : []).forEach(function (p) { if (Array.isArray(p) && typeof p[0] === 'string' && p[1] && goodStationId(p[1].station)) devices.set(p[0], { station: p[1].station, at: Number(p[1].at) || 0, by: p[1].by || null, revoked: p[1].revoked || null, rescue: p[1].rescue ? true : undefined, until: Number(p[1].until) || undefined }); });
     (Array.isArray(st.alerts) ? st.alerts : []).forEach(function (a) { if (a && typeof a.key === 'string') alerts.push(a); });
     (Array.isArray(st.alertKeys) ? st.alertKeys : []).forEach(function (k) { if (typeof k === 'string') alertKeys.add(k); });
     if (consistent) (Array.isArray(st.cursors) ? st.cursors : []).forEach(function (p) { if (Array.isArray(p) && typeof p[0] === 'string' && p[1]) cursors.set(p[0], p[1]); });
     if (!consistent) {
-      const old = epoch; epoch = newEpoch(); master.forEach(function (e) { e.epoch = epoch; });
+      const old = epoch; epoch = newEpoch(); log.restamp(epoch);
       alerts.push({ key: 'store-inconsistent:' + epoch, kind: 'store-inconsistent', ts: hubNow(), note: 'The hub store was damaged or partial (' + quarantinedRows + ' row(s) quarantined). This hub took a new identity (' + epoch + ', was ' + old + ') so every station re-offers what it holds; nothing is lost that any station still has.' }); alertKeys.add('store-inconsistent:' + epoch);
     }
   })();
@@ -205,9 +234,9 @@ function makeHub(opts) {
       alert: { key: 'too-large:' + station, kind: 'too-large', station: station, note: 'Station ' + station + ' sent a ' + what + ' of ' + Math.ceil(n / 1024) + ' KB; a fact is at most ' + kb + ' KB. Refused and held on that tablet. A tablet that keeps sending these is broken or not ours: check it, or revoke it.' } };
   }
   /* @hub @sync */
-  function pullSlice(i, max) {
+  function pullSlice(page) {
     const out = []; let bytes = 0;
-    for (let j = i; j < master.length && out.length < max; j++) { const n = bytesOf(master[j]); if (out.length && bytes + n > pullBytes) break; bytes += n; out.push(clone(master[j])); }
+    for (let j = 0; j < page.length; j++) { const n = bytesOf(page[j]); if (out.length && bytes + n > pullBytes) break; bytes += n; out.push(clone(page[j])); }
     return out;
   }
   /* @sync @station @admin — a replaced */
@@ -237,29 +266,20 @@ function makeHub(opts) {
   function takeNewEpoch(kind, note, station) {
     if (storeUnreadable) return null;
     const old = epoch, oldCursors = Array.from(cursors.entries()), ne = newEpoch();
-    epoch = ne; restamp(ne); cursors.clear();
+    epoch = ne; log.restamp(ne); cursors.clear();
     const a = [{ key: String(kind || 'new-epoch') + ':' + ne, kind: String(kind || 'new-epoch'), station: station || null, ts: hubNow(), note: String(note || '') + ' This hub took a new identity (' + ne + ', was ' + old + '): every station reads it again from the start and re-offers what it holds, so nothing any station still has is lost.' }];
     applyAlerts(a);
-    if (!save()) { unapplyAlerts(a); epoch = old; restamp(old); oldCursors.forEach(function (p) { cursors.set(p[0], p[1]); }); return null; }
+    if (!save()) { unapplyAlerts(a); epoch = old; log.restamp(old); oldCursors.forEach(function (p) { cursors.set(p[0], p[1]); }); return null; }
     tell(a); return ne;
   }
-  /* @hub @sync @backup — every fact stamped with an identity */
-  function restamp(ep) {
-    let swapped = 0;
-    for (let i = 0; i < master.length; i++) { const e = master[i]; if (!Object.isFrozen(e)) { e.epoch = ep; continue; } const c = Object.assign({}, e); c.epoch = ep; master[i] = c; byId.set(c.id, c); swapped++; }
-    if (swapped) { byAgg.clear(); aggPos.clear(); proj.reset(); master.forEach(fileByAgg); frozenUpTo = 0; }
-    return swapped;
-  }
-  /* @hub @sync — the fact this hub holds at a position */
-  function factAt(pos) { let lo = 0, hi = master.length - 1; while (lo <= hi) { const mid = (lo + hi) >> 1, p = master[mid].pos; if (p === pos) return master[mid]; if (p < pos) lo = mid + 1; else hi = mid - 1; } return null; }
   /* @hub @audit — copies of the facts after position `from` up to and including `to`, found by position */
-  function factsBetween(from, to) { let lo = 0, hi = master.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (master[mid].pos <= from) lo = mid + 1; else hi = mid; } const out = []; for (let i = lo; i < master.length && master[i].pos <= to; i++) out.push(clone(master[i])); return out; }
+  function factsBetween(from, to) { const out = []; log.each(from, Math.min(to, log.head()), function (e) { out.push(clone(e)); }); return out; }
   /* @hub @sync — a device that read a position past this hub's head, under this hub's identity, saw a record this store no longer holds */
   function rewound(knownEpoch, cursor, at) {
     if (storeUnreadable || typeof knownEpoch !== 'string' || knownEpoch !== epoch || !Number.isInteger(cursor)) return false;
-    if (cursor > head) return true;
+    if (cursor > log.head()) return true;
     if (typeof at !== 'string' || cursor < 1) return false;
-    const f = factAt(cursor); return !!f && f.id !== at;
+    const id = log.idAt(cursor); return id != null && id !== at;
   }
   const REWIND_CLAIM_MS = 3600000, rewindClaims = new Map();
   /* @hub @sync @backup — the first device that shows the rewind makes the hub take a new identity before anything is served or admitted */
@@ -269,7 +289,7 @@ function makeHub(opts) {
     if (last != null && t - last < REWIND_CLAIM_MS) {
       raise({ key: 'store-rewound-ignored:' + String(station).slice(0, 64) + ':' + last, kind: 'store-rewound-ignored', station: station || null, note: 'Station ' + station + ' claimed AGAIN that this hub went back in time, within the hour its last claim started the hub over. The hub did not start over again (one station\'s claim starts it over at most once an hour) and answered as things are. If nobody restored a copy, that tablet may be misused: revoke it (Admin → Devices).' });
       return true; }
-    const why = cursor > head ? 'had read up to position ' + cursor + ', but this hub holds only ' + head : 'holds a different fact at position ' + cursor + ' than this hub does';
+    const why = cursor > log.head() ? 'had read up to position ' + cursor + ', but this hub holds only ' + log.head() : 'holds a different fact at position ' + cursor + ' than this hub does';
     const ne = takeNewEpoch('store-rewound', 'Station ' + station + ' ' + why + ' under the same identity: its store went back in time (restored from an older copy?).', station);
     if (ne) rewindClaims.set(String(station), t);
     return !!ne;

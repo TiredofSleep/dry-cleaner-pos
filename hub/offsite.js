@@ -325,10 +325,8 @@ function offsiteFor(o) {
       if (closed) throw new Error('the hub closed');
       res.artifactAt = rep.copyAt; res.counts = { facts: rep.facts, customers: rep.customers, orders: rep.orders, devices: rep.devices, files: rep.files };
       if (o.hub) {
-        const live = (typeof o.hub.facts === 'function' ? o.hub.facts() : o.hub.master).filter(function (e) { return e.pos <= rep.head; });
-        const dig = function (list) { const h = cryptoM.createHash('sha256'); list.forEach(function (e) { h.update(e.pos + '|' + e.id + '|' + e.hash + '\n'); }); return h.digest('hex'); };
         res.live = { head: o.hub.head, facts: o.hub.head };
-        res.prefixMatches = dig(live) === rep.digest;
+        res.prefixMatches = factsDigest(o.hub, rep.head) === rep.digest;
         if (!res.prefixMatches) throw new Error('the restored facts are NOT the live hub\'s first ' + rep.head + ' (a copy of another hub, or the live store was changed)');
       }
       res.ok = true; res.invariants = 'every fact verified; the first ' + rep.head + ' are the live hub\'s own, in order';
@@ -406,7 +404,12 @@ function offsiteFor(o) {
   return { tick: tick, pack: packNow, photos: photosNow, drill: drill, health: health, backupState: backupState, sweepScratch: sweepScratch, close: close, busy: function () { return running ? { job: running.job, since: running.since, pid: running.child ? running.child.pid : null } : null; }, file: pathM.join(dataDir, 'offsite', ARTIFACT) };
 }
 
-module.exports = { offsiteFor: offsiteFor, restoreApart: restoreApart, packApart: packApart, runApart: runApart, childEnv: childEnv, lastToKeep: lastToKeep, lowPriority: lowPriority, packFromSoft: packFromSoft, encryptSoft: encryptSoft, checkSoft: checkSoft, writeFileLineFrom: writeFileLineFrom, CHILD_ENV: CHILD_ENV, REPORT: REPORT, LIMITS: LIMITS, pack: pack, snapshotInto: snapshotInto, packFrom: packFrom, readArtifact: readArtifact, sideFiles: sideFiles, writeFileLine: writeFileLine, bigFileLine: bigFileLine, ARTIFACT: ARTIFACT, FORMAT: FORMAT };
+/* @backup @audit @hub — a hub's facts up to position `to` as one hash */
+function factsDigest(hub, to) {
+  const h = cryptoM.createHash('sha256'); let at = 0;
+  for (;;) { const rows = hub.hashesAfter(at, to, 5000); rows.forEach(function (x) { h.update(x.pos + '|' + x.id + '|' + x.hash + '\n'); }); if (rows.length < 5000) return h.digest('hex'); at = rows[rows.length - 1].pos; }
+}
+module.exports = { offsiteFor: offsiteFor, factsDigest: factsDigest, restoreApart: restoreApart, packApart: packApart, runApart: runApart, childEnv: childEnv, lastToKeep: lastToKeep, lowPriority: lowPriority, packFromSoft: packFromSoft, encryptSoft: encryptSoft, checkSoft: checkSoft, writeFileLineFrom: writeFileLineFrom, CHILD_ENV: CHILD_ENV, REPORT: REPORT, LIMITS: LIMITS, pack: pack, snapshotInto: snapshotInto, packFrom: packFrom, readArtifact: readArtifact, sideFiles: sideFiles, writeFileLine: writeFileLine, bigFileLine: bigFileLine, ARTIFACT: ARTIFACT, FORMAT: FORMAT };
 
 if (require.main === module && process.argv[2] === '--child') {
   /* @backup @storage */

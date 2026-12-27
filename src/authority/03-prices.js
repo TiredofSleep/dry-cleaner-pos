@@ -1,8 +1,9 @@
 /* @permission @hub @order — why a price may be changed (src/authority/03-prices.js) */
   /* @permission @hub @fold — the staff facts and refunds read up to now */
   const staffNow = function (master, staged) {
-    if (master.length < seen) { seen = 0; facts = []; memoKey = ''; refunds = new Map(); }
-    for (; seen < master.length; seen++) { const m = master[seen]; if (CHANGES[m.type]) facts.push(m); else if (REFUND_TYPES[m.type]) refundStep(refunds, m); }
+    const rec = readings.readingsOf(master), to = rec.head();
+    if (to < seen || rec.gen() !== gen) { gen = rec.gen(); seen = 0; facts = []; memoKey = ''; refunds = new Map(); }
+    if (to > seen) { rec.ofTypes(WATCHED, seen).forEach(function (m) { if (CHANGES[m.type]) facts.push(m); else refundStep(refunds, m); }); seen = to; }
     const mine = (staged || []).filter(function (x) { return CHANGES[x.type]; });
     const key = facts.length + (mine.length ? '|' + mine.length + '|' + mine[mine.length - 1].id : '');
     if (key !== memoKey) { memo = staffAgg.fold(mine.length ? facts.concat(mine) : facts); memoKey = key; }
@@ -84,7 +85,7 @@
   return function (e, master, staged, bundle, readers) {
     const v = verdictOf(e, master, staged, bundle, readers);
     if (!v && readers && (e.type === 'customer.created' || e.type === 'customer.edited')) {
-      let tw = null; try { tw = twinTold(e, readers, bundle, staged, twinM, master ? master.length : 0); } catch (err) { twinM = twinMemo(); tw = { key: 'twin-check-fault:' + new Date().toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }), kind: 'twin-check-fault', station: e.station, note: '⚠ The hub could not run its one-customer-per-name-and-phone check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — customers are still saved, unchecked. Tell the owner.' }; }
+      let tw = null; try { tw = twinTold(e, readers, bundle, staged, twinM, readings.readingsOf(master).head()); } catch (err) { twinM = twinMemo(); tw = { key: 'twin-check-fault:' + new Date().toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }), kind: 'twin-check-fault', station: e.station, note: '⚠ The hub could not run its one-customer-per-name-and-phone check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — customers are still saved, unchecked. Tell the owner.' }; }
       return tw ? { alert: tw } : null;
     }
     if (v || !readers || !MONEY_ON_ORDER[e.type]) return v;
@@ -98,6 +99,6 @@ function repriceWhy(q, master, readers, staffFold) {
   return setFixGuard(o, moneyOn(readers, q.orderId, []), who, staff, q.was, q.readyAt);
 }
 
-module.exports = { judgeFor: judgeFor, judge: judge, TRUSTED: TRUSTED, HUB_ONLY: HUB_ONLY, RULES: Object.keys(RULES), refundsIndex: refundsIndex, refundLookup: refundLookup,
+module.exports = { judgeFor: judgeFor, judge: judge, TRUSTED: TRUSTED, HUB_ONLY: HUB_ONLY, RULES: Object.keys(RULES), refundsIndex: refundsIndex, refundsFollow: refundsFollow, refundLookup: refundLookup,
   refundRule: refundRule, ownerOnly: ownerOnly, setFixGuard: setFixGuard, pickedGuard: pickedGuard, voidedMoney: voidedMoney, repriceWhy: repriceWhy, redoGuard: redoGuard, typedGuard: typedGuard,
   BOARD_WORDS: BOARD_WORDS, boardCtx: boardCtx };

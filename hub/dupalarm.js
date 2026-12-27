@@ -114,15 +114,15 @@ function dupAlarmTick(){
 }
 const SHOP = require('../core/shop');
 /* @money @card @fact */
-function v1NotedRefs(events) {
+function v1NotedRefs(payments) {
   const out = Object.create(null);
-  (events || []).forEach(function (e) { const s = e && e.type === 'payment.taken' && e.payload && e.payload.src; if (typeof s !== 'string') return; const m = /^v1pay:\d+\|[^|]*\|(\d{6,})\|/.exec(s); if (m) out[e.id] = m[1]; });
+  (payments || []).forEach(function (e) { const s = e && e.src; if (typeof s !== 'string') return; const m = /^v1pay:\d+\|[^|]*\|(\d{6,})\|/.exec(s); if (m) out[e.id] = m[1]; });
   return out;
 }
 /* @money @card @report */
 function v1DbFrom(events) {
-  const money = require('../aggregates/money').fold(events), orders = require('../aggregates/orders').fold(events).orders, customers = require('../aggregates/customers').fold(events).customers;
-  const payments = [], cardById = Object.create(null), noted = v1NotedRefs(events);
+  const R = require('./readings').readingsOf(events), money = R.view('money'), orders = R.view('orders').orders, customers = R.view('customers').customers;
+  const payments = [], cardById = Object.create(null), noted = v1NotedRefs(money.payments);
   money.payments.forEach(function (p) {
     if (p.method !== 'card') return; const ref = (p.cp && p.cp.retref) || noted[p.id] || (p.cp && p.cp.orderid) || ''; cardById[p.id] = { p: p, ref: ref };
     payments.push({ method: 'card', ref: ref, last4: (p.cp && p.cp.last4) || '', amount: p.cents / 100, date: p.at, orderId: p.orderId || null, storeId: p.store == null ? null : p.store });

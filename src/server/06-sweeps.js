@@ -79,14 +79,16 @@
     if (r && r.ok !== false && !r.emailError && r.pullErrors) { stepFailed(label + ' (days not read)', why, false, 'The ' + label + ' ran, but CardPointe did not answer for ' + r.pullErrors + ' of the days it reads (the last week\'s settlements). What it could read was checked; tomorrow\'s check reads the whole week again. If this comes back every day, call the card company. The steps are below.'); return; }
     stepFailed(label, why, true, 'The ' + label + ' ' + (mailFailed ? 'found ' + found + ' item' + (found === 1 ? '' : 's') + ' for the owner but could not e-mail ' + (found === 1 ? 'it' : 'them') : 'could not finish') + ': ' + OBS.scrub(why) + '. ' + again + ' Until then nobody is warned of what it watches. The steps are below.');
   }
-  const dupAlarm = require('./dupalarm').alarmFor({ dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, mail: mail, now: opts.now, logged: doorLog  ,
+  /* @hub @fact */
+  function readingsNow() { return hub.readings; }
+  const dupAlarm = require('./dupalarm').alarmFor({ dataDir: path.dirname(PHOTO_DIR), events: readingsNow, mail: mail, now: opts.now, logged: doorLog  ,
     onFault: function (where, why, r) { moneyCheckFailed('7 PM duplicate-charge check', why, r, 'It tries again every 10 minutes until midnight.'); } });
-  const funding = require('./funding').fundingFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, mail: mail, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  ,
+  const funding = require('./funding').fundingFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, mail: mail, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  ,
     onFault: function (where, why, r) { moneyCheckFailed('7 AM card settlement check', why, r, r && r.found && !r.emailed ? 'It tries again every 10 minutes inside the 7 AM hour.' : 'It does not try again until tomorrow at 7 AM.'); } });
-  const drop = require('./dropbox').dropFor({ env: opts.env || process.env, send: send, events: function () { return hub.facts();   }, record: services.record });
+  const drop = require('./dropbox').dropFor({ env: opts.env || process.env, send: send, events: readingsNow, record: services.record });
   const setup = require('./setupcodes').setupFor({ dataDir: path.dirname(PHOTO_DIR), hub: hub, send: send, logged: doorLog  , notify: hubNotify   });
   const holds = require('./reserve').holdsFor({ now: opts.now, env: opts.env || process.env });
-  const mint = require('./mint').mintFor({ dataDir: path.dirname(PHOTO_DIR), since: hub.changesSince, epoch: function () { return hub.epoch; }, deviceOf: hub.allowedDevice, send: send, now: opts.now });
+  const mint = require('./mint').mintFor({ dataDir: path.dirname(PHOTO_DIR), since: function (p) { return hub.readings.ofTypes(require('./mint').TYPES, p); }, head: function () { return hub.head; }, epoch: function () { return hub.epoch; }, deviceOf: hub.allowedDevice, send: send, now: opts.now });
   const backups = require('./backups').backupsFor({ dir: path.join(path.dirname(PHOTO_DIR), 'backups'), hub: hub });
   /* @backup @hub — the off-site leg */
   /* @backup @error */
@@ -138,7 +140,8 @@
   /* @audit @archive — the keyless tamper anchor */
   function anchor(at) {
     if (anchorMemo.epoch !== hub.epoch) { anchorMemo.epoch = hub.epoch; anchorMemo.pos = 0; anchorMemo.hash = '0'.repeat(64); anchorMemo.last = null; anchorMemo.n = 0; anchorMemo.marks = []; }
-    hub.changesSince(anchorMemo.pos).forEach(function (e) { anchorMemo.hash = crypto.createHash('sha256').update(anchorMemo.hash + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); anchorMemo.pos = e.pos; anchorMemo.last = e.hash; if (++anchorMemo.n % 256 === 0) anchorMemo.marks.push({ pos: e.pos, hash: anchorMemo.hash }); });
+    const chainOn = function (e) { if (e.hash == null) { anchorMemo.pos = e.pos; return; } anchorMemo.hash = crypto.createHash('sha256').update(anchorMemo.hash + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); anchorMemo.pos = e.pos; anchorMemo.last = e.hash; if (++anchorMemo.n % 256 === 0) anchorMemo.marks.push({ pos: e.pos, hash: anchorMemo.hash }); };
+    for (;;) { const rows = hub.hashesAfter(anchorMemo.pos, hub.head, 5000); rows.forEach(chainOn); if (rows.length < 5000) break; }
     const heads = chain.heads(), records = {};
     Object.keys(heads).forEach(function (k) { if (k !== '__sealedAt' && heads[k] && heads[k].head) records[k] = { head: heads[k].head, lines: heads[k].lines, since: heads[k].since || 0 }; });
     return { ok: true, epoch: hub.epoch, head: hub.head, headHash: anchorMemo.last, factsChain: anchorMemo.hash, factsChainAt: anchorMemo.pos, sealedAt: heads.__sealedAt || null, records: records, sealOk: chainLast ? chainLast.ok : null, at: at == null ? undefined : at, atChain: at == null ? undefined : anchorChainAt(at) };
@@ -149,13 +152,13 @@
     if (at === anchorMemo.pos) return anchorMemo.hash;
     const mk = anchorMemo.marks; let lo = 0, hi = mk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (mk[mid].pos <= at) lo = mid + 1; else hi = mid; }
     const from = lo > 0 ? mk[lo - 1] : { pos: 0, hash: '0'.repeat(64) }; let h = from.hash, lastPos = from.pos;
-    hub.factsBetween(from.pos, at).forEach(function (e) { h = crypto.createHash('sha256').update(h + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); lastPos = e.pos; });
+    hub.hashesAfter(from.pos, at, 5000).forEach(function (e) { if (e.hash == null) return; h = crypto.createHash('sha256').update(h + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); lastPos = e.pos; });
     return lastPos === at ? h : null;
   }
   const errs = require('./errors').errorsFor({ dataDir: path.dirname(PHOTO_DIR), rotate: chain.rotate });
   /* @hub @station @settings — the desk's settings rows and the tablets' reports */
   const stCfg = require('./stationcfg').storeFor({ dataDir: path.dirname(PHOTO_DIR), now: opts.now, known: function (id) { const x = hub.watch().stations[id]; return !!(x && x.enrolled); },
-    storeOk: function (s) { const b = require('../aggregates/pricebook').fold(hub.facts());   return !!(b.stores && b.stores[s]); } });
+    storeOk: function (s) { const b = hub.readings.view('pricebook'); return !!(b.stores && b.stores[s]); } });
   const trail = require('./trail').trailFor({ dataDir: path.dirname(PHOTO_DIR), rotate: chain.rotate });
   /* @storage @trail @error @permission */
   function tabletLog(station, log, write, wrote) {
@@ -169,6 +172,6 @@
     cardBusy: function () { try { return cardKit().cardHeldList().some(function (x) { return x.state === 'inflight'; }); } catch (e) { return false; } }, restart: typeof opts.restart === 'function' ? opts.restart : null });
   /* @hub @station @storage */
   function cfgLogBytes() { try { return fs.statSync(path.join(path.dirname(PHOTO_DIR), 'station-config-log.jsonl')).size; } catch (e) { return 0; } }
-  const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
+  const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
   const fundTimer = mail.on && !opts.noTimer ? every(timed('settlementAlarm', function () { funding.fundAlarmTick(); }), TIMERS.settlementAlarm.every, TIMER_TURNS.alarms) : null;
   const dupTimer = mail.on && !opts.noTimer ? every(timed('dupChargeAlarm', function () { dupAlarm.dupAlarmTick(); return dupAlarm.dupAlarmCatchUp(); }), TIMERS.dupChargeAlarm.every, TIMER_TURNS.alarms) : null;

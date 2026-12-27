@@ -75,7 +75,7 @@ function openSqliteStore(file, opts) {
     return { epoch: J('epoch', null), head: J('head', 0), master: master, devices: J('devices', []), cursors: J('cursors', []), alerts: al.alerts, alertKeys: al.alertKeys };
   }
   /* @hub @storage @fact — one row as a fact */
-  function factOf(r) { let e; try { e = JSON.parse(r.body); } catch (err) { e = { id: r.id, damaged: true }; } e.pos = r.pos; return e; }
+  function factOf(r) { let e; try { e = JSON.parse(r.body); } catch (err) { e = null; } if (!e || typeof e !== 'object' || e.id !== r.id) e = { id: r.id, damaged: true }; else if (e.damaged !== undefined) delete e.damaged;     e.pos = r.pos; return e; }
   /* @hub @storage — the newest ALERT_LOAD alert rows and every alert key, as a load hands them */
   function alertRows() {
     const alerts = db.prepare('SELECT body FROM (SELECT seq, body FROM alerts ORDER BY seq DESC LIMIT ?) ORDER BY seq').all(ALERT_LOAD).map(function (r) { try { return JSON.parse(r.body); } catch (e) { return null; } }).filter(Boolean);
@@ -84,13 +84,16 @@ function openSqliteStore(file, opts) {
     return { alerts: alerts, alertKeys: alertKeys };
   }
 
+  /* @hub @storage */
+  function moveMarked(now) { pending.forEach(function (p) { q.quarantineRow.run(now, 'did not match its own hash when the hub read it', p); q.drop.run(p); }); }
   /* @hub @storage — one transaction */
   function save(snap) {
     if (closed) throw new Error('the hub store is closed');
     const alertsNow = new Map(); let nk = 0;
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (!reconciled) {
+      if (Array.isArray(snap.facts)) { if (!snap.keepMarked) moveMarked(Date.now()); }
+      else if (!reconciled) {
         const kept = new Map(); (snap.master || []).forEach(function (e) { kept.set(e.pos, e.id); });
         const now = Date.now();
         q.ids.all().forEach(function (r) {
@@ -100,8 +103,8 @@ function openSqliteStore(file, opts) {
         });
         savedHead = q.maxPos.get().m;
       }
-      const m = snap.master || []; let i = m.length - 1;
-      while (i >= 0 && m[i].pos > savedHead) i--;
+      const m = snap.facts || snap.master || []; let i = m.length - 1;
+      if (snap.facts) i = -1; else while (i >= 0 && m[i].pos > savedHead) i--;
       for (let j = i + 1; j < m.length; j++) q.put.run(m[j].pos, m[j].id, bodyOf(m[j]));
       META_KEYS.forEach(function (k) { q.setMeta.run(k, JSON.stringify(snap[k] == null ? null : snap[k])); });
       (snap.alerts || []).forEach(function (a) { if (!a || typeof a.key !== 'string') return; const v = alertVersion(a); if (savedAlert.get(a.key) !== v) { q.putAlert.run(a.key, JSON.stringify(a)); alertsNow.set(a.key, v); } });
@@ -113,7 +116,7 @@ function openSqliteStore(file, opts) {
       try { db.exec('ROLLBACK'); } catch (_) {}
       throw e;
     }
-    if (!reconciled) pending.clear();
+    if (snap.facts ? !snap.keepMarked : !reconciled) pending.clear();
     reconciled = true; savedHead = Math.max(savedHead, Number(snap.head) || 0);
     alertsNow.forEach(function (v, k) { savedAlert.set(k, v); }); savedKeyCount = Math.max(savedKeyCount, (snap.alertKeys || []).length);
     written.saves++; written.alerts += alertsNow.size; written.keys += nk;
@@ -140,6 +143,8 @@ function openSqliteStore(file, opts) {
     byId: db.prepare('SELECT pos, id, body FROM events WHERE id = ?'),
     hashById: db.prepare("SELECT pos, CASE WHEN json_valid(body) THEN json_extract(body,'$.hash') END AS h FROM events WHERE id = ?"),
     idAt: db.prepare('SELECT id FROM events WHERE pos = ?'),
+    below: db.prepare('SELECT COALESCE(MAX(pos), 0) AS m FROM events WHERE pos < ?'),
+    hashes: db.prepare("SELECT pos, id, CASE WHEN json_valid(body) THEN json_extract(body,'$.hash') END AS h FROM events WHERE pos > ? AND pos <= ? ORDER BY pos LIMIT ?"),
     aggAfter: db.prepare('SELECT pos, id, body FROM events INDEXED BY events_agg WHERE ' + AGG_EXPR + ' = ? AND pos > ? ORDER BY pos LIMIT ?'),
     aggCount: db.prepare('SELECT COUNT(*) AS n FROM events INDEXED BY events_agg WHERE ' + AGG_EXPR + ' = ? AND pos > ?'),
     aggAt: db.prepare('SELECT ' + AGG_EXPR + ' AS a FROM events WHERE pos = ?'),
@@ -170,6 +175,10 @@ function openSqliteStore(file, opts) {
   function byId(id) { const x = r.byId.get(String(id)); return x && !pending.has(x.pos) ? factOf(x) : null; }
   /* @hub @storage @sync — a fact's position and hash by its id */
   function hashById(id) { const x = r.hashById.get(String(id)); return x && !pending.has(x.pos) ? { pos: x.pos, hash: x.h == null ? null : String(x.h) } : null; }
+  /* @hub @storage @audit */
+  function hashes(p, q2, n) { return fill(function (a, k) { return r.hashes.all(a, Number(q2) || 0, k); }, p, lim(n)).map(function (x) { return { pos: x.pos, id: x.id, hash: x.h == null ? null : String(x.h) }; }); }
+  /* @hub @storage */
+  function maxPos(skip) { let m = Number(q.maxPos.get().m); while (m > 0 && (pending.has(m) || (skip && skip.has(m)))) m = Number(r.below.get(m).m); return m; }
   /* @hub @storage — the id held at a position, or null */
   function idAt(p) { const x = r.idAt.get(Number(p) || 0); return x && !pending.has(Number(p)) ? x.id : null; }
   /* @hub @storage @fold — one aggregate's facts after p, in position order, at most n */
@@ -209,6 +218,18 @@ function openSqliteStore(file, opts) {
       after = rows[rows.length - 1].pos;
     }
   }
+  /* @hub @storage @fact */
+  function naming(type, dotted, v) {
+    if (!PATH_OK.test(String(dotted))) throw new Error('naming: a payload path is names and dots only');
+    const at = function (o) { return String(dotted).split('.').reduce(function (x, k2) { return (x != null && typeof x === 'object') ? x[k2] : undefined; }, o); }, out = [];
+    let after = 0;
+    for (;;) {
+      const rows = r.heldText.all(String(type), '$.payload.' + dotted, String(v), after, 1000);
+      rows.forEach(function (x) { if (pending.has(x.pos)) return; const e = factOf(x); if (!e.damaged && at(e.payload) === v) out.push(e); });
+      if (rows.length < 1000) return out;
+      after = rows[rows.length - 1].pos;
+    }
+  }
   /* @hub @storage — the store's meta without its facts */
   function loadMeta() {
     const meta = {}; q.meta.all().forEach(function (x) { meta[x.k] = x.v; });
@@ -219,7 +240,7 @@ function openSqliteStore(file, opts) {
   }
   /* @hub @storage — positions the hub will not keep */
   function markPending(positions) { (positions || []).forEach(function (p) { const k = Number(p); if (Number.isInteger(k)) pending.add(k); }); return pending.size; }
-  const reads = { count: function () { return Number(r.count.get().n) - pending.size; }, maxPos: function () { return Number(q.maxPos.get().m); }, pageAfter: pageAfter, range: range, rawRange: rawRange,
+  const reads = { count: function () { return Number(r.count.get().n) - pending.size; }, maxPos: maxPos, hashes: hashes, naming: naming, pageAfter: pageAfter, range: range, rawRange: rawRange,
     byId: byId, hashById: hashById, idAt: idAt, aggAfter: aggAfter, aggCountAfter: aggCountAfter, aggKeys: aggKeys, bodiesAt: bodiesAt, typesAfter: typesAfter, heldIn: heldIn,
     loadMeta: loadMeta, markPending: markPending, pending: function () { return Array.from(pending).sort(function (a, b) { return a - b; }); } };
   return { load: load, save: save, close: close, quarantined: quarantined, file: file, written: function () { return Object.assign({}, written); }, copyTo: copyTo, reads: reads };

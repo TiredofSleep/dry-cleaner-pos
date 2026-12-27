@@ -3,7 +3,7 @@
     { method: 'POST', path: '/v2/card-log', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) { const r = cardKit().cardLogRead({ status: j.status, last4: j.last4, brand: j.brand, dev: j.dev, since: j.since, limit: j.limit }); send(res, 200, { ok: true, rows: noTokens(r.rows || []), exists: !!r.exists, truncated: !!r.truncated, error: r.error }); return; } },
     { method: 'POST', path: '/v2/dupscan', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) {
       if (j.run) { Promise.resolve(dupAlarm.dupChargeAlarmRun({ dryRun: String(j.run) !== 'email', recentDays: Math.min(60, Number(j.days) || 0) || undefined })).then(function (r) { send(res, 200, r); }, function (e) { send(res, 200, { ok: false, error: String((e && e.message) || e) }); }); return; }
-      const db = require('./dupalarm').v1DbFrom(hub.facts()), full = dupAlarm.dupChargeScanFull(db);
+      const db = require('./dupalarm').v1DbFrom(hub.readings), full = dupAlarm.dupChargeScanFull(db);
       send(res, 200, { ok: true, allDuplicates: full.dupes, equalBags: full.equalBags, newLast2Days: dupAlarm.dupChargeNew(db, dupAlarm.dupAlarmState(), 2) });
     } },
     { method: 'POST', path: '/v2/receive', auth: 'own', judge: 'the hub itself: hub.receive answers an unknown, revoked or ended key with its refusal (the sync\'s own words, which the tablet reads)', body: true, handler: function (url, req, res, j) {
@@ -142,7 +142,7 @@
     { method: 'POST', path: '/v2/pin-grant', auth: 'device', rescue: true, body: true, handler: function (url, req, res, j, dg) {
         if (!pinGrants) { send(res, 200, { ok: false, refused: 'this hub checks no PINs' }); return; }
         if (j.grant) { const st0 = doorFolds().staff, who0 = (j.grant && typeof j.grant === 'object' && st0 && st0.byId) ? (st0.byId.get(String(j.grant.emp)) || null) : null; send(res, 200, pinGrants.renew(j.grant, dg.station, who0)); return; }
-        const staffRules = require('../core/staff'), staffNow = require('../aggregates/staff').fold(hub.facts());
+        const staffRules = require('../core/staff'), staffNow = hub.readings.view('staff');
         pinGrants.check(dg.station, String(j.empId || '').slice(0, 64), String(j.pin || '').slice(0, 32), staffNow, staffRules.pinHash, staffRules.pinIter)
           .then(function (r) { send(res, 200, r); }, function () { send(res, 500, { ok: false, refused: 'the PIN could not be checked' }); });
         return;

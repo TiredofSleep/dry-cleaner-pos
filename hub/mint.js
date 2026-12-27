@@ -35,6 +35,7 @@ function mintFor(o) {
   function scan() {
     const ep = o.epoch ? o.epoch() : null;
     if (ep !== memo.epoch) { memo.pos = 0; memo.list = []; memo.numbering = null; memo.epoch = ep; }
+    const to = o.head ? o.head() : 0;
     (o.since(memo.pos) || []).forEach(function (e) {
       const p = (e && e.payload) || {};
       if (e.type === 'order.received' && typeof p.number === 'string') memo.list.push({ number: p.number });
@@ -42,6 +43,7 @@ function mintFor(o) {
       else if (e.type === 'pricebook.settings.set' && (p.numbering === 'v1' || p.numbering === 'v2')) memo.numbering = p.numbering;
       if (e.pos > memo.pos) memo.pos = e.pos;
     });
+    if (to > memo.pos) memo.pos = to;
     return memo;
   }
   /* @order @hub */
@@ -55,4 +57,5 @@ function mintFor(o) {
   return kit({ DATADIR: o.dataDir || require('os').tmpdir(), readDB: readDB, send: o.send, reqKeyOk: reqKeyOk,
     keyErr: function () { return 'this device is not enrolled at the hub (or was replaced) — it takes no order numbers'; } });
 }
-module.exports = { kit: kit, mintFor: mintFor };
+const TYPES = ['order.received', 'order.bagged', 'pricebook.settings.set'];
+module.exports = { kit: kit, mintFor: mintFor, TYPES: TYPES };

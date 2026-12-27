@@ -1,6 +1,7 @@
 /* @permission @hub @refund — what each person may do, and refunds and voids (src/authority/01-who-may.js) */
 'use strict';
 const SHOP = require('../core/shop');
+const readings = require('./readings');
 const staffAgg = require('../aggregates/staff');
 const custAgg = require('../aggregates/customers');
 const supportA = require('../aggregates/support');
@@ -58,6 +59,15 @@ function refundStep(idx, e) {
 }
 /* @refund @permission @fold — every order's refund view, from a list of facts */
 function refundsIndex(facts) { const idx = new Map(); (facts || []).forEach(function (e) { if (REFUND_TYPES[e.type]) refundStep(idx, e); }); return idx; }
+/* @refund @permission @fold */
+function refundsFollow(R) {
+  let at = 0, gen = 0, idx = new Map();
+  return function () {
+    const to = R.head(); if (R.gen() !== gen || to < at) { gen = R.gen(); at = 0; idx = new Map(); }
+    if (to > at) { R.ofTypes(Object.keys(REFUND_TYPES), at).forEach(function (e) { refundStep(idx, e); }); at = to; }
+    return refundLookup(idx, []);
+  };
+}
 /* @refund @permission — the view of one order's refund with the facts earlier in the same bundle laid over it */
 function refundLookup(idx, staged) {
   return function (oid) {
@@ -179,7 +189,7 @@ function roundingWhy(e, master, staged, saidRule) {
     sum += Number(q.cents) || 0; return sum === took ? 1 : sum > took ? -1 : 0; };
   let v = 0;
   for (let i = (staged || []).length - 1; i >= 0 && !v; i--) v = look(staged[i]);
-  const m = master || []; for (let i = m.length - 1, n = 0; i >= 0 && n < ROUND_LOOK && !v; i--, n++) v = look(m[i]);
+  if (!v) readings.readingsOf(master).back(function (x) { v = look(x); return !!v; }, ROUND_LOOK);
   if (v === 1) return null;
   return 'a cash rounding of ' + c + '¢ (' + $(owed) + ' owed, ' + $(took) + ' taken in cash) is not beside that cash: the same tablet\'s cash payments of that customer just before it ' + (v === -1 && sum <= took ? 'already carry a cash rounding' : 'do not add up to ' + $(took)) + ' — a rounding is written once, right after the cash it rounds';
 }
@@ -310,12 +320,12 @@ function bagUndoOk(e, readers, staged, master) {
 let bagMemo = { key: '', r: null };
 /* @order @route @hub */
 function bagFacts(id, station, staged, master) {
-  const m = master || [], st = staged || [], key = id + '|' + station + '|' + m.length + '|' + st.length + '|' + (m.length ? m[m.length - 1].id : '') + '|' + (st.length ? st[st.length - 1].id : '');
-  if (bagMemo.key === key) return bagMemo.r;
+  const rec = readings.readingsOf(master), st = staged || [], key = id + '|' + station + '|' + rec.head() + '/' + rec.gen() + '|' + st.length + '|' + (st.length ? st[st.length - 1].id : '');
+  if (!rec.inMemory && bagMemo.key === key) return bagMemo.r;
   const r = { receipts: 0, others: 0, detailed: false };
   const made = function (x) { r.receipts++; if (x.station !== station) r.others++; };
   const look = function (x) { if (!x || !x.payload) return; if (x.type === 'order.bagged' && x.payload.bag && x.payload.bag.orderId === id) { made(x); return; } if (x.payload.orderId !== id) return; if (x.type === 'order.received') made(x); else if (x.type === 'order.detailed') r.detailed = true; };
-  st.forEach(look); for (let i = 0; i < m.length; i++) look(m[i]);
+  st.forEach(look); [['order.received', 'orderId'], ['order.bagged', 'bag.orderId'], ['order.detailed', 'orderId']].forEach(function (q) { rec.naming(q[0], q[1], id).forEach(look); });
   bagMemo = { key: key, r: r }; return r;
 }
 /* @order @hub @permission */
@@ -458,15 +468,16 @@ function judge(e, staff, ctx) {
 
 /* @permission @hub @fold — the hub's judge */
 function judgeFor(o) {
-  let seen = 0, facts = [], memo = null, memoKey = '', refunds = new Map(), twinM = twinMemo();
-  const CHANGES = { 'employee.set': 1, 'staff.roles': 1 };
+  let seen = 0, gen = 0, facts = [], memo = null, memoKey = '', refunds = new Map(), twinM = twinMemo();
+  const CHANGES = { 'employee.set': 1, 'staff.roles': 1 }, WATCHED = Object.keys(CHANGES).concat(Object.keys(REFUND_TYPES));
   const grantCheck = o && typeof o.grantCheck === 'function' ? o.grantCheck : null;
   const scopeOf = o && typeof o.scopeOf === 'function' ? o.scopeOf : null;
 /* @permission @hub @order — why a price may be changed (src/authority/03-prices.js) */
   /* @permission @hub @fold — the staff facts and refunds read up to now */
   const staffNow = function (master, staged) {
-    if (master.length < seen) { seen = 0; facts = []; memoKey = ''; refunds = new Map(); }
-    for (; seen < master.length; seen++) { const m = master[seen]; if (CHANGES[m.type]) facts.push(m); else if (REFUND_TYPES[m.type]) refundStep(refunds, m); }
+    const rec = readings.readingsOf(master), to = rec.head();
+    if (to < seen || rec.gen() !== gen) { gen = rec.gen(); seen = 0; facts = []; memoKey = ''; refunds = new Map(); }
+    if (to > seen) { rec.ofTypes(WATCHED, seen).forEach(function (m) { if (CHANGES[m.type]) facts.push(m); else refundStep(refunds, m); }); seen = to; }
     const mine = (staged || []).filter(function (x) { return CHANGES[x.type]; });
     const key = facts.length + (mine.length ? '|' + mine.length + '|' + mine[mine.length - 1].id : '');
     if (key !== memoKey) { memo = staffAgg.fold(mine.length ? facts.concat(mine) : facts); memoKey = key; }
@@ -548,7 +559,7 @@ function judgeFor(o) {
   return function (e, master, staged, bundle, readers) {
     const v = verdictOf(e, master, staged, bundle, readers);
     if (!v && readers && (e.type === 'customer.created' || e.type === 'customer.edited')) {
-      let tw = null; try { tw = twinTold(e, readers, bundle, staged, twinM, master ? master.length : 0); } catch (err) { twinM = twinMemo(); tw = { key: 'twin-check-fault:' + new Date().toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }), kind: 'twin-check-fault', station: e.station, note: '⚠ The hub could not run its one-customer-per-name-and-phone check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — customers are still saved, unchecked. Tell the owner.' }; }
+      let tw = null; try { tw = twinTold(e, readers, bundle, staged, twinM, readings.readingsOf(master).head()); } catch (err) { twinM = twinMemo(); tw = { key: 'twin-check-fault:' + new Date().toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }), kind: 'twin-check-fault', station: e.station, note: '⚠ The hub could not run its one-customer-per-name-and-phone check on a ' + e.type + ' from ' + e.station + ' (' + String((err && err.message) || err).slice(0, 160) + ') — customers are still saved, unchecked. Tell the owner.' }; }
       return tw ? { alert: tw } : null;
     }
     if (v || !readers || !MONEY_ON_ORDER[e.type]) return v;
@@ -562,6 +573,6 @@ function repriceWhy(q, master, readers, staffFold) {
   return setFixGuard(o, moneyOn(readers, q.orderId, []), who, staff, q.was, q.readyAt);
 }
 
-module.exports = { judgeFor: judgeFor, judge: judge, TRUSTED: TRUSTED, HUB_ONLY: HUB_ONLY, RULES: Object.keys(RULES), refundsIndex: refundsIndex, refundLookup: refundLookup,
+module.exports = { judgeFor: judgeFor, judge: judge, TRUSTED: TRUSTED, HUB_ONLY: HUB_ONLY, RULES: Object.keys(RULES), refundsIndex: refundsIndex, refundsFollow: refundsFollow, refundLookup: refundLookup,
   refundRule: refundRule, ownerOnly: ownerOnly, setFixGuard: setFixGuard, pickedGuard: pickedGuard, voidedMoney: voidedMoney, repriceWhy: repriceWhy, redoGuard: redoGuard, typedGuard: typedGuard,
   BOARD_WORDS: BOARD_WORDS, boardCtx: boardCtx };

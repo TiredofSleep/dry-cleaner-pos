@@ -28,11 +28,18 @@ function rotate(dir, now, keepHour) {
   });
   return { kept: kept, dropped: dropped };
 }
+/* @backup @hub @storage */
+function heldFacts(hub) { const R = hub.readings; return R ? factPages(hub, R, R.head(), hub.epoch) : (typeof hub.facts === 'function' ? hub.facts() : hub.master || []); }
+/* @backup @hub @storage — those facts, a page at a time, up to position `to` under identity `ep` */
+function* factPages(hub, R, to, ep) {
+  let at = 0;
+  while (at < to) { const page = [], upTo = Math.min(to, at + 1000); R.each(at, upTo, function (e) { page.push(e); }); if (hub.epoch !== ep) throw new Error('the hub took a new identity while its snapshot was written'); at = upTo; yield* page; }
+}
 /* @backup @storage — one snapshot of every fact, written whole then renamed */
 function snapshot(dir, hub, now) {
   fs.mkdirSync(dir, { recursive: true });
   const name = 'dcpos-v2-' + stamp(now) + '.json.gz', tmp = path.join(dir, name + '.tmp');
-  const facts = typeof hub.facts === 'function' ? hub.facts() : hub.master;   /* @backup — the hub's shared facts */
+  const facts = heldFacts(hub);   /* @backup — the hub's own facts, a page at a time */
   try { fs.writeFileSync(tmp, zlib.gzipSync(snapshotBytes(hub.epoch, hub.head, now, facts))); fs.renameSync(tmp, path.join(dir, name)); }
   catch (e) { try { fs.unlinkSync(tmp); } catch (_) {} throw e; }
   return name;
@@ -42,7 +49,7 @@ const SNAP_PIECE = 1 << 20;
 function* snapshotPieces(epoch, head, at, facts) {
   const top = JSON.stringify({ epoch: epoch, head: head, at: at });
   let s = top.slice(0, -1) + (top === '{}' ? '' : ',') + '"facts":[';
-  for (let i = 0; i < facts.length; i++) { const j = JSON.stringify(facts[i]); s += (i ? ',' : '') + (j === undefined ? 'null' : j); if (s.length >= SNAP_PIECE) { yield Buffer.from(s, 'utf8'); s = ''; } }
+  let i = 0; for (const f of facts) { const j = JSON.stringify(f); s += (i++ ? ',' : '') + (j === undefined ? 'null' : j); if (s.length >= SNAP_PIECE) { yield Buffer.from(s, 'utf8'); s = ''; } }
   yield Buffer.from(s + ']}', 'utf8');
 }
 /* @backup @storage — the snapshot's JSON whole */
@@ -58,7 +65,7 @@ function snapshotSoft(dir, hub, now) {
     };
     try {
       fs.mkdirSync(dir, { recursive: true });
-      const name = 'dcpos-v2-' + stamp(now) + '.json.gz', facts = typeof hub.facts === 'function' ? hub.facts() : hub.master;
+      const name = 'dcpos-v2-' + stamp(now) + '.json.gz', facts = heldFacts(hub);
       tmp = path.join(dir, name + '.tmp');
       const pieces = snapshotPieces(hub.epoch, hub.head, now, facts);
       gz = zlib.createGzip(); out = fs.createWriteStream(tmp);

@@ -73,12 +73,13 @@ function billingFor(o) {
     if (busy) return { ran: false, why: 'a run is still going' };
     busy = true; const ends = [];
     try {
-      let ev = o.events(); const book = need('aggregates/pricebook').fold(ev);
+      const AGGS = ['pricebook', 'orders', 'customers', 'money', 'till', 'collections', 'cards'], take = function () { return require('./readings').foldsHeld(o.events(), AGGS); };
+      let ev = take(); const book = ev('pricebook');
       const started = [], sentBefore = [];
       const log = function (type, detail) { o.record('audit.logged', 'billing', { job: 'billing', type: String(type).slice(0, 60), detail: String(detail == null ? '' : detail).slice(0, 600) }); };
       const post = function (p) { const pr = Promise.resolve(o.mail.post(p)); started.push(pr); return pr; };
       let ark = null, rpk = null, F = null, custs = null, paper = null, paperO = null;
-      const folds = function () { if (!F) F = { orders: need('aggregates/orders').fold(ev).orders, customers: need('aggregates/customers').fold(ev).customers, money: need('aggregates/money').fold(ev), till: need('aggregates/till').fold(ev), coll: need('aggregates/collections').fold(ev) }; return F; };
+      const folds = function () { if (!F) F = { orders: ev('orders').orders, customers: ev('customers').customers, money: ev('money'), till: ev('till'), coll: ev('collections') }; return F; };
       const arK = function () { if (!ark) { const f = folds(); ark = need('core/ar').kitFor(book, f.orders, f.customers, f.money, f.till, f.coll, { Date: clockDate(nowFn), post: function (path, p) { return post(p); }, empName: function () { return 'the hub (billing day)'; }, logEvent: log, cardHeldOf: function (cid) { return hubHeld[cid] || ''; },
         receiptText: function (o0) { if (!paper) paper = need('core/print').paperKit(book, f.customers, f.money, typeof o.view === 'function' ? o.view('cards') : null); if (!paperO) { paperO = Object.create(null); (f.orders || []).forEach(function (x) { if (x && x.id) paperO[x.id] = x; }); } return paper((o0 && paperO[o0.id]) || null); },
         onSave: function (facts) { facts.forEach(function (x) { o.record(x.type, x.key, x.payload); }); } }); } return ark; };
@@ -97,11 +98,11 @@ function billingFor(o) {
       const noCharge = function () { const p = Promise.resolve(Object.assign({}, NO_CHARGE)); charge = { then: function (cb) { runDone = p.then(cb).then(null, function (e) { runErr = e; }); return runDone; } }; return charge; };
       /* @card @money — THE MONTHLY AUTO-CHARGE */
       const cardRun = function () {
-        const f = folds(), cf = need('aggregates/cards').fold(ev);
+        const f = folds(), cf = ev('cards');
         const ck = need('core/cardonfile').kitFor({ pricebook: book, orders: f.orders, customers: f.customers, money: f.money, cards: cf }, { till: f.till, collections: f.coll, store: '1', isOwner: true, can: function () { return true; },
           empName: function () { return 'the hub (monthly auto-charge)'; }, window: {}, Date: clockDate(nowFn), logEvent: log, autoAllowed: function () { return true; }, cardsOn: true, eager: true,
           hub: function (action, body) { return o.cards.pay(action, body); }, onSave: function (facts) { facts.forEach(function (x) { o.record(x.type, x.key, x.payload); }); } });
-        const p = Promise.resolve(ck.monthlyAutoChargeRun()).then(function (sum) { ev = o.events(); ark = null; rpk = null; F = null; custs = null; paper = null; paperO = null; ((sum && sum.held) || []).forEach(function (id) { heldIds.add(String(id)); }); ((sum && sum.heldCardIds) || []).forEach(function (id) { heldCardIds.add(String(id)); }); return hubHolds().then(function () { return sum || Object.assign({}, NO_CHARGE); }); });
+        const p = Promise.resolve(ck.monthlyAutoChargeRun()).then(function (sum) { ev = take(); ark = null; rpk = null; F = null; custs = null; paper = null; paperO = null; ((sum && sum.held) || []).forEach(function (id) { heldIds.add(String(id)); }); ((sum && sum.heldCardIds) || []).forEach(function (id) { heldCardIds.add(String(id)); }); return hubHolds().then(function () { return sum || Object.assign({}, NO_CHARGE); }); });
         charge = { then: function (cb) { runDone = p.then(cb).then(null, function (e) { runErr = e; }); return runDone; } }; return charge; };
       /* @card @email */
       const hubHolds = function () { return Promise.resolve().then(function () { return o.cards.pay('held', {}); }).then(function (j) { const mny = folds().money, mm = need('aggregates/money'); ((j && j.ok && j.held) || []).forEach(function (x) { if (x && x.cid && !hubHeld[x.cid] && !(x.orderid && mm.cpPaymentsOf(mny, x.orderid).length)) hubHeld[x.cid] = String(x.words || ('a card charge of $' + ((x.cents || 0) / 100).toFixed(2) + ' is being checked (CardPointe order ' + (x.orderid || '?') + ')')); }); }, function () {}); };

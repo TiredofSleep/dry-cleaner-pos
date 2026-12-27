@@ -140,7 +140,7 @@
   }
   const releasing = new Set(), sentNow = new Set();
   /* @hub @storage */
-  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
+  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable || hub.readError ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
   /* @sms @storage @clock — the held texts, once quiet hours end */
   function flushHeld(atMs, combinedOnly) {
     if (combinedOnly && !textsNow().held.some(function (h) { return h.combineUntil; })) return Promise.resolve(0);

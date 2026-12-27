@@ -1,6 +1,7 @@
 /* @permission @hub @refund — what each person may do, and refunds and voids (src/authority/01-who-may.js) */
 'use strict';
 const SHOP = require('../core/shop');
+const readings = require('./readings');
 const staffAgg = require('../aggregates/staff');
 const custAgg = require('../aggregates/customers');
 const supportA = require('../aggregates/support');
@@ -58,6 +59,15 @@ function refundStep(idx, e) {
 }
 /* @refund @permission @fold — every order's refund view, from a list of facts */
 function refundsIndex(facts) { const idx = new Map(); (facts || []).forEach(function (e) { if (REFUND_TYPES[e.type]) refundStep(idx, e); }); return idx; }
+/* @refund @permission @fold */
+function refundsFollow(R) {
+  let at = 0, gen = 0, idx = new Map();
+  return function () {
+    const to = R.head(); if (R.gen() !== gen || to < at) { gen = R.gen(); at = 0; idx = new Map(); }
+    if (to > at) { R.ofTypes(Object.keys(REFUND_TYPES), at).forEach(function (e) { refundStep(idx, e); }); at = to; }
+    return refundLookup(idx, []);
+  };
+}
 /* @refund @permission — the view of one order's refund with the facts earlier in the same bundle laid over it */
 function refundLookup(idx, staged) {
   return function (oid) {
@@ -179,7 +189,7 @@ function roundingWhy(e, master, staged, saidRule) {
     sum += Number(q.cents) || 0; return sum === took ? 1 : sum > took ? -1 : 0; };
   let v = 0;
   for (let i = (staged || []).length - 1; i >= 0 && !v; i--) v = look(staged[i]);
-  const m = master || []; for (let i = m.length - 1, n = 0; i >= 0 && n < ROUND_LOOK && !v; i--, n++) v = look(m[i]);
+  if (!v) readings.readingsOf(master).back(function (x) { v = look(x); return !!v; }, ROUND_LOOK);
   if (v === 1) return null;
   return 'a cash rounding of ' + c + '¢ (' + $(owed) + ' owed, ' + $(took) + ' taken in cash) is not beside that cash: the same tablet\'s cash payments of that customer just before it ' + (v === -1 && sum <= took ? 'already carry a cash rounding' : 'do not add up to ' + $(took)) + ' — a rounding is written once, right after the cash it rounds';
 }

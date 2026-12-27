@@ -4,7 +4,7 @@
   if (!opts.noTimer || opts.openWork) { work.leftOver().forEach(function (x) { tellOnce({ key: 'work-cut-off:' + x.kind + ':' + x.at, kind: 'work-cut-off', note: x.note }); }); try { letGoHeld(); } catch (e) { stepFailed('letting go of the texts that waited when texting was stopped', e, false); } }
   const flushTimer = sms.on && !opts.noTimer ? every(timed('heldTexts', function () { return flushHeld(); }), TIMERS.heldTexts.every, 0) : null;    
   const combineTimer = sms.on && !opts.noTimer ? every(timed('readyCombine', function () { return flushHeld(null, true); }, READY_COMBINE_TICK_MS), READY_COMBINE_TICK_MS, 0) : null;        
-  const jobs = require('./hubjobs').jobsFor({ work: work  , on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
+  const jobs = require('./hubjobs').jobsFor({ work: work  , on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
     cards: { on: !!cardsCfg.on, pay: payInternal },   /* @card — the billing day's monthly auto-charge */
     view: hub.view ? function (agg) { return hub.view(agg); } : null, tell: tellOnce });
   const jobsTimer = jobs.on && !opts.noTimer ? every(timed('jobs', function () { return jobs.tick(); }), TIMERS.jobs.every, TIMER_TURNS.jobs) : null, jobsBoot = jobsTimer ? setTimeout(timed('jobs', function () { return jobs.tick(); }), 8000) : null;
@@ -114,6 +114,7 @@
   function healthNow() {
     const problems = [], warnings = [], bk = backupNow(), mb = diskNow(), fd = feedNow(), jb = jobsNow(), kinds = {};
     if (hub.storeUnreadable) problems.push('the hub store cannot be read — nothing is witnessed until an operator restores it');
+    if (!hub.storeUnreadable && hub.readError) problems.push('the hub store cannot be read just now: ' + noPaths(hub.readError));
     if (hub.persistError) problems.push('the hub store refuses writes' + (hub.persistErrorSince ? ' since ' + new Date(hub.persistErrorSince).toISOString() : '') + ': ' + noPaths(hub.persistError));
     if (bk.on && bk.behind) problems.push('the backups are falling behind: facts have waited ' + bk.waitingMin + ' minutes for a snapshot and the newest is ' + (bk.ageMin == null ? 'missing' : bk.ageMin + ' minutes old'));
     if (bk.on && bk.failed) problems.push('the last backup attempt failed');

@@ -15,7 +15,7 @@ function add(j, d, o) {
 /* @customer @hub @permission @owner — takes back who was brought in and never used: retired, which keeps the record, not erased */
 function back(j, d, o) {
   const c = o.doors.check('customers-in', j.grant, d.station, {}); if (!c.ok) return { ok: false, pin: true, refused: c.refused };
-  const ids = C.takeBack(o.hub.view('customers').customers, o.hub.facts()); let n = 0;
+  const ids = C.takeBack(o.hub.view('customers').customers, { forEach: function (fn) { o.hub.readings.each(0, null, fn); } }); let n = 0;
   for (; n < ids.length; n += C.BATCH) { const not = write(ids.slice(n, n + C.BATCH).map(function (id) { return { type: 'customer.retired', key: id, payload: { custId: id, reason: C.TAKEN } }; }), c, o); if (not) return { ok: false, refused: not + ' (' + n + ' were taken back before that)' }; }
   if (ids.length) o.log('Customers taken back', ids.length + ' that came from a file', { by: c.who ? c.who.name : '', ws: d.station }); return { ok: true, back: ids.length };
 }

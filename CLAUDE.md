@@ -42,6 +42,7 @@ This is a big program kept in small files, so that a small Claude plan can work 
 | What the hub answers | `src/server/08-routes-1.js`, `09-routes-2.js` |
 | The books: what a payment does | `src/money/`, `src/orders/` |
 | How tablets and hub trade facts | `sync/`, `store/`, `src/station/`, `src/hub/` |
+| How the hub keeps its records and reads them back | `hub/factlog.js`, `hub/hubfollow.js`, `hub/readings.js`, `hub/sqlite-store.js` |
 
 `core/` holds rules and parts of screens, and runs on the tablet and on the hub. `aggregates/` holds the facts and what they add up to. `hub/` is the
 server. No packages are used. Node 22 or newer has everything it needs.
@@ -61,4 +62,6 @@ The tags are always the same words:
 - A tablet decides nothing about money alone: the hub checks each fact again and may refuse it.
 - The hub's timers (reminders, statements, backups) run in `hub/server.js`. Texts, e-mail, cards and automatic work each have an on/off line in `dcpos.env`.
 - Some comments and names speak of an "older system" or `v1`: this began as one shop's second version. That code only reads old records and never runs in a new shop.
+- The hub does not hold every record in memory: the database does, and a small server lasts because of it. In `hub/`, ask `hub.view('orders')` for
+  what the records add up to, and `hub.readings.each(0, null, fn)` to walk them one at a time. `hub.facts()` loads all of them: only in a test.
 - Heat-seal tag numbers are called `hsl`.

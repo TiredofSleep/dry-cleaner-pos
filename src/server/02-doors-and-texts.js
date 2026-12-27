@@ -139,15 +139,16 @@
   }
   /* @sms @hub */
   function smsTidKept(tid, station, to, since) {
-    let ev = null; try { ev = require('./services').readFacts(hub); } catch (e) { return null; }
-    if (!tid || !ev || !ev.length) return null;
-    for (let i = ev.length - 1, n = 0; i >= 0 && n < 50000; i--, n++) { const e = ev[i]; if (!e) continue;
-      if (e.hubAt && e.hubAt < since) break;
-      const p = e.payload; if (!p || p.tid !== tid || e.station !== 'hub-services') continue;
-      if (e.type === 'audit.logged' && p.job === 'door' && p.type === 'Text sent' && p.ws === station) return { ok: true, sid: String(p.sid || '') };
-      if (e.type === 'text.held' && smsTo10(p.to) === to && p.ws === station) return p.combineUntil ? { ok: true, queued: true, combined: true, heldId: p.heldId } : { ok: true, queued: true, heldId: p.heldId };
-    }
-    return null;
+    let kept = null; if (!tid) return null;
+    const look = function (e) {
+      if (e.hubAt && e.hubAt < since) return true;
+      const p = e.payload; if (!p || p.tid !== tid || e.station !== 'hub-services') return false;
+      if (e.type === 'audit.logged' && p.job === 'door' && p.type === 'Text sent' && p.ws === station) { kept = { ok: true, sid: String(p.sid || '') }; return true; }
+      if (e.type === 'text.held' && smsTo10(p.to) === to && p.ws === station) { kept = p.combineUntil ? { ok: true, queued: true, combined: true, heldId: p.heldId } : { ok: true, queued: true, heldId: p.heldId }; return true; }
+      return false;
+    };
+    try { hub.readings.back(look, 50000); } catch (e) { return null; }
+    return kept;
   }
   /* @sms @hub */
   function smsKept(w) {

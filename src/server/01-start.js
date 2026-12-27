@@ -188,9 +188,9 @@ function startHubServer(opts) {
   /* @permission @hub */
   const pinGrants = opts.pinGrants === false ? null : require('./pingrant').grantsFor({ dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), secret: opts.pinGrantSecret, now: opts.now, alert: function (a) { hubNotify(a); } });
   const hub = makeHub({ persist: store, notify: hubNotify, now: opts.now, build: servedBuild, authority: opts.authority === false ? null : require('./authority').judgeFor(Object.assign(pinGrants ? { grantCheck: pinGrants.verify } : {}, { scopeOf: function (st) { return hub.scopeOf(st); }   })), conflictDelayMs: opts.conflictDelayMs != null ? opts.conflictDelayMs : (opts.noTimer ? 0 : 3000), sharedViews: opts.sharedViews });            
-  const doorMemo = { head: -1, staff: null, refunds: null };
-  /* @permission @hub @fold — the hub's own staff list and refund approvals for the risky doors, folded again only when a fact arrived */
-  function doorFolds() { if (doorMemo.head !== hub.head) { const all = hub.facts(), A = require('./authority'); doorMemo.staff = require('../aggregates/staff').fold(all); doorMemo.refunds = A.refundLookup(A.refundsIndex(all), []); doorMemo.head = hub.head; } return doorMemo; }
+  let doorRefunds = null;
+  /* @permission @hub @fold — the hub's own staff list and refund approvals for the risky doors */
+  function doorFolds() { if (!doorRefunds) doorRefunds = require('./authority').refundsFollow(hub.readings); return { staff: hub.readings.view('staff'), refunds: doorRefunds() }; }
   /* @permission @hub @card @sms @identity */
   const doors = require('./riskdoors').doorsFor({ grants: pinGrants, staff: function () { return doorFolds().staff; }, refunds: function () { return doorFolds().refunds; }, now: opts.now, notify: function (a) { hubNotify(a); }, limits: opts.riskLimits });
   const TF = require('./tabletfaults'), faults = opts.tabletFaults === false ? null : TF.faultsFor(Object.assign({ notify: hubNotify }, opts.tabletFaults || {}));

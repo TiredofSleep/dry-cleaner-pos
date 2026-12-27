@@ -73,10 +73,10 @@ function dropLookup(phone){
 }
 /* @intake @fact @hub */
 function dropFor(o) {
-  const recorded = new Set(), init = require('../aggregates/dropbox').fold(o.events()).list.map(function (d) { recorded.add(d.id); return Object.assign({}, d); });
+  const recorded = new Set(), init = require('./readings').foldNow(o.events(), 'dropbox').list.map(function (d) { recorded.add(d.id); return Object.assign({}, d); });
   let k = null;
   k = kit({ ENV: o.env || {}, send: o.send, DROPS: init,
-    readDB: function () { return { db: { customers: require('../aggregates/customers').fold(o.events()).customers.map(function (c) { const pr = (c.phones || []).filter(function (p) { return p.primary; })[0] || (c.phones || [])[0]; return { id: c.id, first: c.first || '', business: c.business || '', retired: !!c.retired, mergedInto: c.mergedInto || null, phone: pr ? pr.number : '', phones: (c.phones || []).map(function (p) { return { number: p.number }; }) }; }) } }; },
+    readDB: function () { return { db: { customers: require('./readings').foldNow(o.events(), 'customers').customers.map(function (c) { const pr = (c.phones || []).filter(function (p) { return p.primary; })[0] || (c.phones || [])[0]; return { id: c.id, first: c.first || '', business: c.business || '', retired: !!c.retired, mergedInto: c.mergedInto || null, phone: pr ? pr.number : '', phones: (c.phones || []).map(function (p) { return { number: p.number }; }) }; }) } }; },
     saveDrops: function () { (k ? k.DROPS() : init).forEach(function (d) { if (recorded.has(d.id)) return; recorded.add(d.id);
       const p = { id: d.id, ts: d.ts, store: Number(d.store) || 0, bags: d.bags, known: !!d.known, claim: d.claim, guest: !!d.guest }; if (d.phone) p.phone = d.phone; if (d.first) p.first = d.first; if (d.hb) p.hb = d.hb; if (d.customerIds && d.customerIds.length) p.customerIds = d.customerIds.slice(0, 10);
       if (o.record) o.record('dropbox.checkin', d.id, p); }); } });

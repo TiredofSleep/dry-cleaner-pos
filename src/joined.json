@@ -56,7 +56,7 @@
   ]
  },
  "hub/server.js": {
-  "is": "2300b01c9a00c13c",
+  "is": "9115f31bdf79eede",
   "pieces": [
    "01-start.js",
    "02-doors-and-texts.js",
@@ -127,7 +127,7 @@
   ]
  },
  "hub/links.js": {
-  "is": "159d7453b5ae79c9",
+  "is": "31000f5e10249e31",
   "pieces": [
    "01-messages.js",
    "02-prepay.js",
@@ -136,7 +136,7 @@
   ]
  },
  "hub/services.js": {
-  "is": "2739249e47eddeff",
+  "is": "e1cdcd17d6705c2f",
   "pieces": [
    "01-tracking.js",
    "02-reminders.js",
@@ -195,7 +195,7 @@
   ]
  },
  "hub/authority.js": {
-  "is": "75556df4e7e075ee",
+  "is": "48927023aedf3429",
   "pieces": [
    "01-who-may.js",
    "02-guards.js",
@@ -211,7 +211,7 @@
   ]
  },
  "hub/hub.js": {
-  "is": "0773a4549ce75e61",
+  "is": "9ecd08d0958fc6ec",
   "pieces": [
    "01-keys-and-start.js",
    "02-receive.js"

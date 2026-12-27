@@ -69,8 +69,8 @@ const DBF_V2 = '(the hub\'s facts)';
 /* @shadow @sms @fold */
 function v1Shapes(events) {
   const need = function (m) { return require('../' + m); };
-  const book = need('aggregates/pricebook').fold(events), orders = need('aggregates/orders').fold(events).orders, customers = need('aggregates/customers').fold(events).customers;
-  const money = need('aggregates/money').fold(events), texts = need('aggregates/texts').fold(events), inbox = need('aggregates/inbox').fold(events);
+  const R = require('./readings').readingsOf(events), book = R.view('pricebook'), orders = R.view('orders').orders, customers = R.view('customers').customers;
+  const money = R.view('money'), texts = R.view('texts'), inbox = R.view('inbox');
   const tk = need('core/texts').kitFor(book, orders, customers, money);
   const calls = (inbox.messages || []).filter(function (m) { return m && m.internal && m.custId; });
   const db = { settings: {}, customers: Object.keys(tk.custById).map(function (id) { return tk.custById[id]; }),

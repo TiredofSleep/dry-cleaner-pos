@@ -267,8 +267,10 @@ function routeConfirmBodyV1(dateISO, book) {
   return 'We have confirmed your pickup request for ' + on + '.';
 }
 const JOURNAL_ASIDE = 4 * 1024 * 1024;
-/* @hub @fold — what a hub reader folds */
+/* @hub @fold — every fact at once, for a reader of a hub WITHOUT the read model only */
 function readFacts(hub) { return typeof hub.facts === 'function' ? hub.facts() : hub.master; }
+/* @hub @fact */
+function readingsNow(hub) { return hub.readings || readFacts(hub); }
 /* @hub @fold @proof — freeze what the automatic work shares between its jobs */
 function deepFreezeSvc(x) { if (x && typeof x === 'object' && !Object.isFrozen(x)) { Object.freeze(x); Object.keys(x).forEach(function (k) { deepFreezeSvc(x[k]); }); } return x; }
 /* @hub @sms @route @archive @storage */
@@ -284,11 +286,11 @@ function automationFor(hub, record, sendText, o) {
   /* @hub @storage */
   function heldByHub(e) { return !!(e && e.id && hub.get([e.id]).length); }
   /* @hub @storage */
-  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
+  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable || hub.readError ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
   const yesMemo = Object.create(null), triedMemo = Object.create(null);
   let lateClaim = null;
   /* @hub @fold — the six folds the automatic work reads, over the hub's shared facts */
-  function foldsFresh() { const ev = readFacts(hub); return { ev: ev, customers: aggFold('customers', ev).customers, orders: aggFold('orders', ev).orders, money: aggFold('money', ev), book: aggFold('pricebook', ev), texts: aggFold('texts', ev), inbox: aggFold('inbox', ev) }; }
+  function foldsFresh() { const ev = hub.view ? null : readFacts(hub); return { customers: aggFold('customers', ev).customers, orders: aggFold('orders', ev).orders, money: aggFold('money', ev), book: aggFold('pricebook', ev), texts: aggFold('texts', ev), inbox: aggFold('inbox', ev) }; }
   const aggMemo = Object.create(null);
   /* @hub @fold — one aggregate's fold of the hub's shared facts, worked out again only when that aggregate's newest position moved */
   function aggFold(agg, ev) { if (hub.view) return hub.view(agg);

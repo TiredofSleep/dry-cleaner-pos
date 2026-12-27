@@ -69,14 +69,13 @@ function archiveActivity(slice, now) {
   return { select: select, archiveActivity: archiveActivity, DAYS: DAYS, BATCH: BATCH, HOLD_DAYS: HOLD_DAYS, toMs: toMs };
 }
 const SHOP = require('../core/shop');
-const ordersM = require('../aggregates/orders'), moneyM = require('../aggregates/money'), custM = require('../aggregates/customers'), pbM = require('../aggregates/pricebook');
-const tillM = require('../aggregates/till'), collM = require('../aggregates/collections'), arM = require('../core/ar'), textsM = require('../core/texts'), garmentsM = require('../aggregates/garments');
+const arM = require('../core/ar'), textsM = require('../core/texts'), readingsOf = require('./readings').readingsOf;
 const FEED = 'v1-shadow', JOB_STATION = 'hub-services', MONEY_MOVED = 'money moved on it after it was archived', CHASE_OPENED = 'a chase record was opened on it after it was archived';
 const TOUCH_AGGS = { orders: 1, money: 1, collections: 1 };
 const CLOSED = /resolved|closed|done|written|collected|cleared/i;
 
 /* @archive @fold — the folds the rule reads, over every fact the hub holds */
-function foldsOf(events) { return { orders: ordersM.fold(events), money: moneyM.fold(events), customers: custM.fold(events).customers, book: pbM.fold(events), till: tillM.fold(events), collections: collM.fold(events) }; }
+function foldsOf(events) { const R = readingsOf(events); return { orders: R.view('orders'), money: R.view('money'), customers: R.view('customers').customers, book: R.view('pricebook'), till: R.view('till'), collections: R.view('collections') }; }
 /* @archive @order @money — the orders one fact names */
 function namesOf(e, byFact) {
   const p = (e && e.payload) || {}, ids = [];
@@ -89,17 +88,19 @@ function namesOf(e, byFact) {
   return ids;
 }
 /* @archive @order @money — each order's _t */
-function touches(events) {
+function touches(events) { if (events && events.any && events.money) return events; const w = touchWalk(); readingsOf(events).each(0, null, w.step); return w.done(); }
+/* @archive @order @money */
+function touchWalk() {
   const any = Object.create(null), money = Object.create(null), byFact = Object.create(null);
-  (events || []).forEach(function (e) {
+  const step = function (e) {
     if (!e || !TOUCH_AGGS[e.aggregate] || e.type === 'order.archived') return;
     const p = e.payload || {}, ids = namesOf(e, byFact);
     let ms = (Number.isInteger(p.happenedAt) && p.happenedAt > 0 && p.happenedAt <= e.at) ? p.happenedAt : (e.station === FEED ? 0 : e.at);
     if (e.type === 'order.voidNoted' && Number.isInteger(p.at) && p.at > 0 && p.at <= e.at && p.at > ms) ms = p.at;
     if (!(ms > 0)) return;
     ids.forEach(function (id) { if (!(any[id] >= ms)) any[id] = ms; if (e.aggregate === 'money' && !(money[id] >= ms)) money[id] = ms; });
-  });
-  return { any: any, money: money };
+  };
+  return { step: step, done: function () { return { any: any, money: money }; } };
 }
 /* @archive @money @ar */
 function payStatus(F, list) {
@@ -198,8 +199,10 @@ function archiveJobFor(o) {
   const batch = o.recordBatch || function (list) { list.forEach(function (x) { o.record(x.type, x.key, x.payload); }); return list.length; };
   const inWindow = function (now) { const t = new Date(now); return t.getDate() === 2 && ((t.getHours() === 3 && t.getMinutes() >= 15) || t.getHours() === 4); };
   const monthOf = function (now) { const t = new Date(now); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
-  const run = function (now, month) {
-    const events = o.readFacts(), F = foldsOf(events), P = plan(F, events, now, { days: days, minCustomers: minC });
+  const run = function (now, month, W) {
+    const events = readingsOf(o.readFacts()), before = events.head(); if (!W) W = { at: 0, walk: touchWalk() };
+    events.each(W.at, null, W.walk.step);
+    const F = foldsOf(events), P = plan(F, W.walk.done(), now, { days: days, minCustomers: minC });
     if (P.refused) return { month: month, refused: P.refused };
     const K = kit({ process: { env: { DCPOS_ARCHIVE_DAYS: String(days) }, argv: [] } }), src = 'archive:' + month;
     const back = P.recheck.map(function (r) { return { type: 'order.unarchived', key: r.orderId, payload: { orderId: r.orderId, reason: (r.why === MONEY_MOVED ? r.why : 'no longer settled: ' + r.why).slice(0, 200), src: src } }; });
@@ -207,17 +210,17 @@ function archiveJobFor(o) {
     const arc = indexOrder(P.eligible, byId, now).map(function (id) { return { type: 'order.archived', key: id, payload: { orderId: id, run: month, days: days } }; });
     const goBack = new Set(P.recheck.map(function (r) { return r.orderId; }));
     const retired = F.orders.orders.filter(function (x) { return x.archived && !goBack.has(x.id); }).concat(P.eligible.map(function (id) { return byId[id]; }).filter(Boolean));
-    const stamps = feeStamps(retired, garmentsM.fold(events), src);
+    const stamps = feeStamps(retired, events.view('garments'), src);
     if (back.length) batch(back);
     if (stamps.length) batch(stamps);
     if (arc.length) batch(arc);
     const lines = [];
     for (let i = 0; i < arc.length; i += K.BATCH) { const a = K.archiveActivity(arc.slice(i, i + K.BATCH), now); lines.push(o.record('audit.logged', 'archive', { job: 'archive', type: a.type, detail: a.detail })); }
     if (back.length) lines.push(o.record('audit.logged', 'archive', { job: 'archive', type: 'Archive', detail: back.length + ' archived order(s) back among the shop\'s orders: no longer settled, or money moved on them after they were archived' }));
-    const ev2 = o.readFacts(), held = new Set(), ids = new Set();
-    ev2.forEach(function (e) { ids.add(e.id); const p = e.payload || {}; if (e.station !== JOB_STATION) return; if ((e.type === 'order.archived' && p.run === month) || (e.type === 'order.unarchived' && p.src === src)) held.add(e.type + '|' + p.orderId); if (e.type === 'garment.setupFee' && p.src === src) held.add(e.type + '|' + p.hsl); });
+    const ev2 = readingsOf(o.readFacts()), held = new Set(), ids = new Set();
+    ev2.each(before, null, function (e) { ids.add(e.id);     const p = e.payload || {}; if (e.station !== JOB_STATION) return; if ((e.type === 'order.archived' && p.run === month) || (e.type === 'order.unarchived' && p.src === src)) held.add(e.type + '|' + p.orderId); if (e.type === 'garment.setupFee' && p.src === src) held.add(e.type + '|' + p.hsl); });
     const notHeld = arc.concat(back).concat(stamps).filter(function (f) { return !held.has(f.type + '|' + f.key); }).length + lines.filter(function (e) { return !(e && ids.has(e.id)); }).length;
-    const O2 = ordersM.fold(ev2), arch2 = new Set(O2.orders.filter(function (x) { return x.archived; }).map(function (x) { return x.id; }));
+    const O2 = ev2.view('orders'), arch2 = new Set(O2.orders.filter(function (x) { return x.archived; }).map(function (x) { return x.id; }));
     const stillLive = P.eligible.filter(function (id) { return !arch2.has(id); });
     const out = { month: month, archived: arc.length, unarchived: back.length, feeStamps: stamps.length, nearMiss: P.nearMiss, stillLive: stillLive.length, notHeld: notHeld };
     if (notHeld) { out.claimed = false; return out; }
@@ -232,32 +235,35 @@ function archiveJobFor(o) {
     if (!inWindow(now)) return 'not the window';
     const month = monthOf(now); if (o.claims && o.claims.get('archive') === month) return 'already ran this month';
     if (busy) return 'busy';
-    busy = true; try { return run(now, month); } finally { busy = false; }
+    busy = true;
+    try {
+      const R = readingsOf(o.readFacts()), W = { at: 0, walk: touchWalk() }, gen = R.gen();
+      for (let to = R.head(); W.at < to; to = R.head()) { const upTo = Math.min(to, W.at + 2000); R.each(W.at, upTo, W.walk.step); W.at = upTo; if (W.at < to) await new Promise(function (r) { setImmediate(r); }); }
+      return run(now, month, R.gen() === gen ? W : null);
+    } finally { busy = false; }
   }
   return { on: on, check: check, days: days };
 }
 /* @archive @hub @money @switch — THE WATCH */
 function moneyWatchFor(o) {
-  const reg = require('../core/registry'), incfold = require('../core/incfold');
-  let n = 0, list = [], byFact = null, archPos = null, fw = null;
-  const log = { size: function () { return list.length; }, since: function (k) { return list.slice(k); } };
+  let n = 0, gen = 0, byFact = null, archPos = null;
   /* @archive @fold — start over */
-  const reset = function () { n = 0; list = []; byFact = Object.create(null); archPos = Object.create(null); fw = o.ordersView ? null : incfold.follower(reg.aggregate('orders').inc, 'orders', { keep: 1 }); };
+  const reset = function () { n = 0; byFact = Object.create(null); archPos = Object.create(null); };
   reset();
   /* @archive @hub @money — one look */
   function check() {
-    const all = o.readFacts() || []; if (all.length < n) reset();
+    const R = readingsOf(o.readFacts()), to = R.head(); if (to < n || R.gen() !== gen) { reset(); gen = R.gen(); }
+    if (to === n) return 0;
     const cand = [];
-    for (let i = n; i < all.length; i++) { const e = all[i]; if (!e) continue;
-      if (e.aggregate === 'orders') { if (fw) list.push(e); if (e.type === 'order.archived' && e.payload && e.payload.orderId) archPos[e.payload.orderId] = i; continue; }
-      if (e.aggregate !== 'money' && e.aggregate !== 'collections') continue;
+    R.eachOf(['money', 'collections'], ['order.archived'], n, function (e, i) {
+      if (e.aggregate === 'orders') { if (e.payload && e.payload.orderId) archPos[e.payload.orderId] = i; return; }
       const ids = namesOf(e, byFact);
-      if (e.aggregate === 'collections' && (e.type !== 'collection.set' || CLOSED.test(String((e.payload || {}).status || '')))) continue;
+      if (e.aggregate === 'collections' && (e.type !== 'collection.set' || CLOSED.test(String((e.payload || {}).status || '')))) return;
       ids.forEach(function (id) { cand.push({ id: id, i: i, e: e }); });
-    }
-    n = all.length;
+    });
+    n = to;
     if (!cand.length) return 0;
-    const at = (fw ? fw(log) : o.ordersView()).archivedAt, out = [], done = new Set();
+    const at = (o.ordersView ? o.ordersView() : R.view('orders')).archivedAt, out = [], done = new Set();
     cand.forEach(function (c) { if (done.has(c.id) || !at.has(c.id) || !(c.i > (archPos[c.id] == null ? -1 : archPos[c.id]))) return; done.add(c.id);
       out.push({ type: 'order.unarchived', key: c.id, payload: { orderId: c.id, reason: c.e.aggregate === 'money' ? MONEY_MOVED : CHASE_OPENED, src: ('watch:' + c.e.id).slice(0, 120) } }); });
     if (out.length) o.recordBatch(out);

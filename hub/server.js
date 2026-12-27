@@ -188,9 +188,9 @@ function startHubServer(opts) {
   /* @permission @hub */
   const pinGrants = opts.pinGrants === false ? null : require('./pingrant').grantsFor({ dataDir: opts.dataDir || process.env.DCPOS_V2_DATA || (opts.db ? path.dirname(opts.db) : null), secret: opts.pinGrantSecret, now: opts.now, alert: function (a) { hubNotify(a); } });
   const hub = makeHub({ persist: store, notify: hubNotify, now: opts.now, build: servedBuild, authority: opts.authority === false ? null : require('./authority').judgeFor(Object.assign(pinGrants ? { grantCheck: pinGrants.verify } : {}, { scopeOf: function (st) { return hub.scopeOf(st); }   })), conflictDelayMs: opts.conflictDelayMs != null ? opts.conflictDelayMs : (opts.noTimer ? 0 : 3000), sharedViews: opts.sharedViews });            
-  const doorMemo = { head: -1, staff: null, refunds: null };
-  /* @permission @hub @fold — the hub's own staff list and refund approvals for the risky doors, folded again only when a fact arrived */
-  function doorFolds() { if (doorMemo.head !== hub.head) { const all = hub.facts(), A = require('./authority'); doorMemo.staff = require('../aggregates/staff').fold(all); doorMemo.refunds = A.refundLookup(A.refundsIndex(all), []); doorMemo.head = hub.head; } return doorMemo; }
+  let doorRefunds = null;
+  /* @permission @hub @fold — the hub's own staff list and refund approvals for the risky doors */
+  function doorFolds() { if (!doorRefunds) doorRefunds = require('./authority').refundsFollow(hub.readings); return { staff: hub.readings.view('staff'), refunds: doorRefunds() }; }
   /* @permission @hub @card @sms @identity */
   const doors = require('./riskdoors').doorsFor({ grants: pinGrants, staff: function () { return doorFolds().staff; }, refunds: function () { return doorFolds().refunds; }, now: opts.now, notify: function (a) { hubNotify(a); }, limits: opts.riskLimits });
   const TF = require('./tabletfaults'), faults = opts.tabletFaults === false ? null : TF.faultsFor(Object.assign({ notify: hubNotify }, opts.tabletFaults || {}));
@@ -369,15 +369,16 @@ function startHubServer(opts) {
   }
   /* @sms @hub */
   function smsTidKept(tid, station, to, since) {
-    let ev = null; try { ev = require('./services').readFacts(hub); } catch (e) { return null; }
-    if (!tid || !ev || !ev.length) return null;
-    for (let i = ev.length - 1, n = 0; i >= 0 && n < 50000; i--, n++) { const e = ev[i]; if (!e) continue;
-      if (e.hubAt && e.hubAt < since) break;
-      const p = e.payload; if (!p || p.tid !== tid || e.station !== 'hub-services') continue;
-      if (e.type === 'audit.logged' && p.job === 'door' && p.type === 'Text sent' && p.ws === station) return { ok: true, sid: String(p.sid || '') };
-      if (e.type === 'text.held' && smsTo10(p.to) === to && p.ws === station) return p.combineUntil ? { ok: true, queued: true, combined: true, heldId: p.heldId } : { ok: true, queued: true, heldId: p.heldId };
-    }
-    return null;
+    let kept = null; if (!tid) return null;
+    const look = function (e) {
+      if (e.hubAt && e.hubAt < since) return true;
+      const p = e.payload; if (!p || p.tid !== tid || e.station !== 'hub-services') return false;
+      if (e.type === 'audit.logged' && p.job === 'door' && p.type === 'Text sent' && p.ws === station) { kept = { ok: true, sid: String(p.sid || '') }; return true; }
+      if (e.type === 'text.held' && smsTo10(p.to) === to && p.ws === station) { kept = p.combineUntil ? { ok: true, queued: true, combined: true, heldId: p.heldId } : { ok: true, queued: true, heldId: p.heldId }; return true; }
+      return false;
+    };
+    try { hub.readings.back(look, 50000); } catch (e) { return null; }
+    return kept;
   }
   /* @sms @hub */
   function smsKept(w) {
@@ -582,7 +583,7 @@ function startHubServer(opts) {
   }
   const releasing = new Set(), sentNow = new Set();
   /* @hub @storage */
-  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
+  function storeProblem() { if (hub.persistError && hub.retrySave) hub.retrySave(); return hub.storeUnreadable || hub.readError ? 'the hub store cannot be read' : hub.persistError ? 'the hub store refuses writes (' + String(hub.persistError).slice(0, 120) + ')' : null; }
   /* @sms @storage @clock — the held texts, once quiet hours end */
   function flushHeld(atMs, combinedOnly) {
     if (combinedOnly && !textsNow().held.some(function (h) { return h.combineUntil; })) return Promise.resolve(0);
@@ -1031,14 +1032,16 @@ function startHubServer(opts) {
     if (r && r.ok !== false && !r.emailError && r.pullErrors) { stepFailed(label + ' (days not read)', why, false, 'The ' + label + ' ran, but CardPointe did not answer for ' + r.pullErrors + ' of the days it reads (the last week\'s settlements). What it could read was checked; tomorrow\'s check reads the whole week again. If this comes back every day, call the card company. The steps are below.'); return; }
     stepFailed(label, why, true, 'The ' + label + ' ' + (mailFailed ? 'found ' + found + ' item' + (found === 1 ? '' : 's') + ' for the owner but could not e-mail ' + (found === 1 ? 'it' : 'them') : 'could not finish') + ': ' + OBS.scrub(why) + '. ' + again + ' Until then nobody is warned of what it watches. The steps are below.');
   }
-  const dupAlarm = require('./dupalarm').alarmFor({ dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, mail: mail, now: opts.now, logged: doorLog  ,
+  /* @hub @fact */
+  function readingsNow() { return hub.readings; }
+  const dupAlarm = require('./dupalarm').alarmFor({ dataDir: path.dirname(PHOTO_DIR), events: readingsNow, mail: mail, now: opts.now, logged: doorLog  ,
     onFault: function (where, why, r) { moneyCheckFailed('7 PM duplicate-charge check', why, r, 'It tries again every 10 minutes until midnight.'); } });
-  const funding = require('./funding').fundingFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, mail: mail, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  ,
+  const funding = require('./funding').fundingFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, mail: mail, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  ,
     onFault: function (where, why, r) { moneyCheckFailed('7 AM card settlement check', why, r, r && r.found && !r.emailed ? 'It tries again every 10 minutes inside the 7 AM hour.' : 'It does not try again until tomorrow at 7 AM.'); } });
-  const drop = require('./dropbox').dropFor({ env: opts.env || process.env, send: send, events: function () { return hub.facts();   }, record: services.record });
+  const drop = require('./dropbox').dropFor({ env: opts.env || process.env, send: send, events: readingsNow, record: services.record });
   const setup = require('./setupcodes').setupFor({ dataDir: path.dirname(PHOTO_DIR), hub: hub, send: send, logged: doorLog  , notify: hubNotify   });
   const holds = require('./reserve').holdsFor({ now: opts.now, env: opts.env || process.env });
-  const mint = require('./mint').mintFor({ dataDir: path.dirname(PHOTO_DIR), since: hub.changesSince, epoch: function () { return hub.epoch; }, deviceOf: hub.allowedDevice, send: send, now: opts.now });
+  const mint = require('./mint').mintFor({ dataDir: path.dirname(PHOTO_DIR), since: function (p) { return hub.readings.ofTypes(require('./mint').TYPES, p); }, head: function () { return hub.head; }, epoch: function () { return hub.epoch; }, deviceOf: hub.allowedDevice, send: send, now: opts.now });
   const backups = require('./backups').backupsFor({ dir: path.join(path.dirname(PHOTO_DIR), 'backups'), hub: hub });
   /* @backup @hub — the off-site leg */
   /* @backup @error */
@@ -1090,7 +1093,8 @@ function startHubServer(opts) {
   /* @audit @archive — the keyless tamper anchor */
   function anchor(at) {
     if (anchorMemo.epoch !== hub.epoch) { anchorMemo.epoch = hub.epoch; anchorMemo.pos = 0; anchorMemo.hash = '0'.repeat(64); anchorMemo.last = null; anchorMemo.n = 0; anchorMemo.marks = []; }
-    hub.changesSince(anchorMemo.pos).forEach(function (e) { anchorMemo.hash = crypto.createHash('sha256').update(anchorMemo.hash + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); anchorMemo.pos = e.pos; anchorMemo.last = e.hash; if (++anchorMemo.n % 256 === 0) anchorMemo.marks.push({ pos: e.pos, hash: anchorMemo.hash }); });
+    const chainOn = function (e) { if (e.hash == null) { anchorMemo.pos = e.pos; return; } anchorMemo.hash = crypto.createHash('sha256').update(anchorMemo.hash + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); anchorMemo.pos = e.pos; anchorMemo.last = e.hash; if (++anchorMemo.n % 256 === 0) anchorMemo.marks.push({ pos: e.pos, hash: anchorMemo.hash }); };
+    for (;;) { const rows = hub.hashesAfter(anchorMemo.pos, hub.head, 5000); rows.forEach(chainOn); if (rows.length < 5000) break; }
     const heads = chain.heads(), records = {};
     Object.keys(heads).forEach(function (k) { if (k !== '__sealedAt' && heads[k] && heads[k].head) records[k] = { head: heads[k].head, lines: heads[k].lines, since: heads[k].since || 0 }; });
     return { ok: true, epoch: hub.epoch, head: hub.head, headHash: anchorMemo.last, factsChain: anchorMemo.hash, factsChainAt: anchorMemo.pos, sealedAt: heads.__sealedAt || null, records: records, sealOk: chainLast ? chainLast.ok : null, at: at == null ? undefined : at, atChain: at == null ? undefined : anchorChainAt(at) };
@@ -1101,13 +1105,13 @@ function startHubServer(opts) {
     if (at === anchorMemo.pos) return anchorMemo.hash;
     const mk = anchorMemo.marks; let lo = 0, hi = mk.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (mk[mid].pos <= at) lo = mid + 1; else hi = mid; }
     const from = lo > 0 ? mk[lo - 1] : { pos: 0, hash: '0'.repeat(64) }; let h = from.hash, lastPos = from.pos;
-    hub.factsBetween(from.pos, at).forEach(function (e) { h = crypto.createHash('sha256').update(h + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); lastPos = e.pos; });
+    hub.hashesAfter(from.pos, at, 5000).forEach(function (e) { if (e.hash == null) return; h = crypto.createHash('sha256').update(h + '\n' + e.pos + '|' + e.id + '|' + e.hash).digest('hex'); lastPos = e.pos; });
     return lastPos === at ? h : null;
   }
   const errs = require('./errors').errorsFor({ dataDir: path.dirname(PHOTO_DIR), rotate: chain.rotate });
   /* @hub @station @settings — the desk's settings rows and the tablets' reports */
   const stCfg = require('./stationcfg').storeFor({ dataDir: path.dirname(PHOTO_DIR), now: opts.now, known: function (id) { const x = hub.watch().stations[id]; return !!(x && x.enrolled); },
-    storeOk: function (s) { const b = require('../aggregates/pricebook').fold(hub.facts());   return !!(b.stores && b.stores[s]); } });
+    storeOk: function (s) { const b = hub.readings.view('pricebook'); return !!(b.stores && b.stores[s]); } });
   const trail = require('./trail').trailFor({ dataDir: path.dirname(PHOTO_DIR), rotate: chain.rotate });
   /* @storage @trail @error @permission */
   function tabletLog(station, log, write, wrote) {
@@ -1121,7 +1125,7 @@ function startHubServer(opts) {
     cardBusy: function () { try { return cardKit().cardHeldList().some(function (x) { return x.state === 'inflight'; }); } catch (e) { return false; } }, restart: typeof opts.restart === 'function' ? opts.restart : null });
   /* @hub @station @storage */
   function cfgLogBytes() { try { return fs.statSync(path.join(path.dirname(PHOTO_DIR), 'station-config-log.jsonl')).size; } catch (e) { return 0; } }
-  const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
+  const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
   const fundTimer = mail.on && !opts.noTimer ? every(timed('settlementAlarm', function () { funding.fundAlarmTick(); }), TIMERS.settlementAlarm.every, TIMER_TURNS.alarms) : null;
   const dupTimer = mail.on && !opts.noTimer ? every(timed('dupChargeAlarm', function () { dupAlarm.dupAlarmTick(); return dupAlarm.dupAlarmCatchUp(); }), TIMERS.dupChargeAlarm.every, TIMER_TURNS.alarms) : null;
 /* @hub @watchdog @card — the timed jobs, their heartbeats, and the hub's health (src/server/07-jobs.js) */
@@ -1130,7 +1134,7 @@ function startHubServer(opts) {
   if (!opts.noTimer || opts.openWork) { work.leftOver().forEach(function (x) { tellOnce({ key: 'work-cut-off:' + x.kind + ':' + x.at, kind: 'work-cut-off', note: x.note }); }); try { letGoHeld(); } catch (e) { stepFailed('letting go of the texts that waited when texting was stopped', e, false); } }
   const flushTimer = sms.on && !opts.noTimer ? every(timed('heldTexts', function () { return flushHeld(); }), TIMERS.heldTexts.every, 0) : null;    
   const combineTimer = sms.on && !opts.noTimer ? every(timed('readyCombine', function () { return flushHeld(null, true); }, READY_COMBINE_TICK_MS), READY_COMBINE_TICK_MS, 0) : null;        
-  const jobs = require('./hubjobs').jobsFor({ work: work  , on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
+  const jobs = require('./hubjobs').jobsFor({ work: work  , on: services.automation.on, mail: mail, dataDir: path.dirname(PHOTO_DIR), events: readingsNow, record: services.record, held: services.held, storeProblem: storeProblem, now: opts.now,
     cards: { on: !!cardsCfg.on, pay: payInternal },   /* @card — the billing day's monthly auto-charge */
     view: hub.view ? function (agg) { return hub.view(agg); } : null, tell: tellOnce });
   const jobsTimer = jobs.on && !opts.noTimer ? every(timed('jobs', function () { return jobs.tick(); }), TIMERS.jobs.every, TIMER_TURNS.jobs) : null, jobsBoot = jobsTimer ? setTimeout(timed('jobs', function () { return jobs.tick(); }), 8000) : null;
@@ -1240,6 +1244,7 @@ function startHubServer(opts) {
   function healthNow() {
     const problems = [], warnings = [], bk = backupNow(), mb = diskNow(), fd = feedNow(), jb = jobsNow(), kinds = {};
     if (hub.storeUnreadable) problems.push('the hub store cannot be read — nothing is witnessed until an operator restores it');
+    if (!hub.storeUnreadable && hub.readError) problems.push('the hub store cannot be read just now: ' + noPaths(hub.readError));
     if (hub.persistError) problems.push('the hub store refuses writes' + (hub.persistErrorSince ? ' since ' + new Date(hub.persistErrorSince).toISOString() : '') + ': ' + noPaths(hub.persistError));
     if (bk.on && bk.behind) problems.push('the backups are falling behind: facts have waited ' + bk.waitingMin + ' minutes for a snapshot and the newest is ' + (bk.ageMin == null ? 'missing' : bk.ageMin + ' minutes old'));
     if (bk.on && bk.failed) problems.push('the last backup attempt failed');
@@ -1382,7 +1387,7 @@ function startHubServer(opts) {
     { method: 'POST', path: '/v2/card-log', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) { const r = cardKit().cardLogRead({ status: j.status, last4: j.last4, brand: j.brand, dev: j.dev, since: j.since, limit: j.limit }); send(res, 200, { ok: true, rows: noTokens(r.rows || []), exists: !!r.exists, truncated: !!r.truncated, error: r.error }); return; } },
     { method: 'POST', path: '/v2/dupscan', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) {
       if (j.run) { Promise.resolve(dupAlarm.dupChargeAlarmRun({ dryRun: String(j.run) !== 'email', recentDays: Math.min(60, Number(j.days) || 0) || undefined })).then(function (r) { send(res, 200, r); }, function (e) { send(res, 200, { ok: false, error: String((e && e.message) || e) }); }); return; }
-      const db = require('./dupalarm').v1DbFrom(hub.facts()), full = dupAlarm.dupChargeScanFull(db);
+      const db = require('./dupalarm').v1DbFrom(hub.readings), full = dupAlarm.dupChargeScanFull(db);
       send(res, 200, { ok: true, allDuplicates: full.dupes, equalBags: full.equalBags, newLast2Days: dupAlarm.dupChargeNew(db, dupAlarm.dupAlarmState(), 2) });
     } },
     { method: 'POST', path: '/v2/receive', auth: 'own', judge: 'the hub itself: hub.receive answers an unknown, revoked or ended key with its refusal (the sync\'s own words, which the tablet reads)', body: true, handler: function (url, req, res, j) {
@@ -1521,7 +1526,7 @@ function startHubServer(opts) {
     { method: 'POST', path: '/v2/pin-grant', auth: 'device', rescue: true, body: true, handler: function (url, req, res, j, dg) {
         if (!pinGrants) { send(res, 200, { ok: false, refused: 'this hub checks no PINs' }); return; }
         if (j.grant) { const st0 = doorFolds().staff, who0 = (j.grant && typeof j.grant === 'object' && st0 && st0.byId) ? (st0.byId.get(String(j.grant.emp)) || null) : null; send(res, 200, pinGrants.renew(j.grant, dg.station, who0)); return; }
-        const staffRules = require('../core/staff'), staffNow = require('../aggregates/staff').fold(hub.facts());
+        const staffRules = require('../core/staff'), staffNow = hub.readings.view('staff');
         pinGrants.check(dg.station, String(j.empId || '').slice(0, 64), String(j.pin || '').slice(0, 32), staffNow, staffRules.pinHash, staffRules.pinIter)
           .then(function (r) { send(res, 200, r); }, function () { send(res, 500, { ok: false, refused: 'the PIN could not be checked' }); });
         return;

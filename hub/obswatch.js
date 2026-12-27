@@ -1,6 +1,6 @@
 'use strict';
 const SHOP = require('../core/shop');
-const STALL_MS = 2000, STALLS_TO_ALERT = 3, STALL_WINDOW = 10, DISK_LOW_MB = 500, DISK_WARN_MB = 1024, DEPLOY_WINDOW_MS = 30000, BOOT_SHARE = 0.6, GUARD_QUIET_MS = 60000;
+const STALL_MS = 2000, STALLS_TO_ALERT = 3, STALL_WINDOW = 10, DISK_LOW_MB = 500, DISK_WARN_MB = 1024, DEPLOY_WINDOW_MS = 60000  , BOOT_SHARE = 0.6, GUARD_QUIET_MS = 60000;
 const URGENT_KINDS = ['backup-failing', 'offsite-failing', 'restore-check', 'disk-low', 'money-step', 'money-timer-late', 'work-cut-off'];
 
 /* @hub @clock — the shop's day */

@@ -394,7 +394,7 @@ function linksFor(o) {
   /* @money @fact @hub — every fact in ONE commit of the hub's own station */
   function recordAll(facts, evs) { if (typeof o.recordBatch === 'function') return o.recordBatch(facts, evs); let n = 0; facts.forEach(function (f) { const e = o.record(f.type, f.key, f.payload); if (evs) evs.push(e); n++; }); return n; }
   /* @hub @storage */
-  function storeBad() { if (o.hub.persistError && typeof o.hub.retrySave === 'function') { try { o.hub.retrySave(); } catch (e) {} } return !!(o.hub.persistError || o.hub.storeUnreadable); }
+  function storeBad() { if (o.hub.persistError && typeof o.hub.retrySave === 'function') { try { o.hub.retrySave(); } catch (e) {} } return !!(o.hub.persistError || o.hub.storeUnreadable || o.hub.readError); }
   /* @hub @storage */
   function allHeld(evs) { if (typeof o.held !== 'function') return true; return (evs || []).length > 0 && evs.every(function (e) { return o.held(e); }); }
   /* @money @card @hub — a paid link the hub has booked */

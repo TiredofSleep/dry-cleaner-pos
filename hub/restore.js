@@ -86,7 +86,7 @@ function restore(o) {
     const hub = makeHub({ persist: store, now: o.now ? function () { return o.now; } : undefined });
     if (hub.storeUnreadable) throw new Error('the restored database cannot be read: ' + hub.storeUnreadable);
     const w0 = hub.watch(); rep.quarantined = w0.quarantinedRows || 0; rep.head = hub.head;
-    rep.digest = (function () { const h = cryptoM.createHash('sha256'); hub.facts().forEach(function (e) { h.update(e.pos + '|' + e.id + '|' + e.hash + '\n'); }); return h.digest('hex'); })();
+    rep.digest = offsite.factsDigest(hub, hub.head);
     reseedLists.forEach(function (r) {
       const x = hub.reseed(r.facts, { by: 'restore --reseed ' + pathM.basename(r.file) });
       if (x.refused) throw new Error('the reseed from ' + pathM.basename(r.file) + ' was refused: ' + x.refused);
@@ -96,9 +96,8 @@ function restore(o) {
     const ne = hub.takeNewEpoch('restored', 'Restored ' + (art ? 'from the off-site copy made ' + new Date(art.header.at).toISOString() + ' (it held ' + art.header.facts + ' facts)' : 'from tablet copies only') + (reseedLists.length ? ', with ' + rep.reseeded.reduce(function (n, x) { return n + x.admitted; }, 0) + ' fact(s) put back from tablets' : '') + '.');
     if (!ne) throw new Error('the restored database refused its new identity — nothing is served from it');
     rep.epoch = { was: was, now: ne }; rep.facts = hub.head;
-    const all = hub.facts();
-    rep.customers = require('../aggregates/customers').fold(all).customers.length;
-    rep.orders = require('../aggregates/orders').fold(all).orders.length;
+    rep.customers = hub.view('customers').customers.length;
+    rep.orders = hub.view('orders').orders.length;
     rep.stations = hub.stations; rep.devices = hub.stations.filter(function (s) { return hub.enrolled(s); }).length;
   } finally { store.close(); }
   return rep;

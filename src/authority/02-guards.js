@@ -76,12 +76,12 @@ function bagUndoOk(e, readers, staged, master) {
 let bagMemo = { key: '', r: null };
 /* @order @route @hub */
 function bagFacts(id, station, staged, master) {
-  const m = master || [], st = staged || [], key = id + '|' + station + '|' + m.length + '|' + st.length + '|' + (m.length ? m[m.length - 1].id : '') + '|' + (st.length ? st[st.length - 1].id : '');
-  if (bagMemo.key === key) return bagMemo.r;
+  const rec = readings.readingsOf(master), st = staged || [], key = id + '|' + station + '|' + rec.head() + '/' + rec.gen() + '|' + st.length + '|' + (st.length ? st[st.length - 1].id : '');
+  if (!rec.inMemory && bagMemo.key === key) return bagMemo.r;
   const r = { receipts: 0, others: 0, detailed: false };
   const made = function (x) { r.receipts++; if (x.station !== station) r.others++; };
   const look = function (x) { if (!x || !x.payload) return; if (x.type === 'order.bagged' && x.payload.bag && x.payload.bag.orderId === id) { made(x); return; } if (x.payload.orderId !== id) return; if (x.type === 'order.received') made(x); else if (x.type === 'order.detailed') r.detailed = true; };
-  st.forEach(look); for (let i = 0; i < m.length; i++) look(m[i]);
+  st.forEach(look); [['order.received', 'orderId'], ['order.bagged', 'bag.orderId'], ['order.detailed', 'orderId']].forEach(function (q) { rec.naming(q[0], q[1], id).forEach(look); });
   bagMemo = { key: key, r: r }; return r;
 }
 /* @order @hub @permission */
@@ -224,7 +224,7 @@ function judge(e, staff, ctx) {
 
 /* @permission @hub @fold — the hub's judge */
 function judgeFor(o) {
-  let seen = 0, facts = [], memo = null, memoKey = '', refunds = new Map(), twinM = twinMemo();
-  const CHANGES = { 'employee.set': 1, 'staff.roles': 1 };
+  let seen = 0, gen = 0, facts = [], memo = null, memoKey = '', refunds = new Map(), twinM = twinMemo();
+  const CHANGES = { 'employee.set': 1, 'staff.roles': 1 }, WATCHED = Object.keys(CHANGES).concat(Object.keys(REFUND_TYPES));
   const grantCheck = o && typeof o.grantCheck === 'function' ? o.grantCheck : null;
   const scopeOf = o && typeof o.scopeOf === 'function' ? o.scopeOf : null;
