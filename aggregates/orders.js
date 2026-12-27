@@ -1,3 +1,4 @@
+/* @fact @order @detail — what an order fact must look like (src/orders/01-checks.js) */
 'use strict';
 const registry = require('../core/registry');
 const hlc = require('../core/hlc');
@@ -160,6 +161,7 @@ registry.registerType('order.bagged', { creates: ['bag.orderId', 'bag.number'], 
 registry.registerType('order.happyBagReminded', { aggregate: AGG, tier: 'immediate', doc: 'The put-the-Happy-Bag-back popup was shown for this bag. payload {orderId (the bag), happenedAt?}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); return happenedErr(p); } });
 const WORD_MAX = { desc: 200, brand: 80, color: 80, pattern: 80, note: 300 };
+/* @order @fold @garment — words, corrections and bags on an order (src/orders/02-steps.js) */
 /* @order @garment @fact */
 function wordsErr(ws) { if (!Array.isArray(ws) || !ws.length || ws.length > 500) return 'words lists the pieces whose words change';
   for (let i = 0; i < ws.length; i++) { const w = ws[i]; if (!w || typeof w !== 'object' || !isStr(w.lineId, 40)) return 'words: each names its piece (lineId)'; const ks = Object.keys(w).filter(function (k) { return k !== 'lineId'; }); if (!ks.length) return 'words: each says what changes';
@@ -239,6 +241,7 @@ registry.registerType('order.voidNoted', { aggregate: AGG, tier: 'immediate', do
 registry.registerType('order.timesNoted', { aggregate: AGG, tier: 'immediate', doc: 'the older system\'s record of when: payload {orderId, pickedAt? (ms or null: the older system kept none), deliveredAt? (ms or null), readyAt? (ms or null)}. Changes no status.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); const ks = ['pickedAt', 'deliveredAt', 'readyAt'].filter(function (k) { return k in p; }); if (!ks.length) return 'name a time';
     for (let i = 0; i < ks.length; i++) { const v = p[ks[i]]; if (v !== null && !(Number.isInteger(v) && v > 0)) return ks[i] + ' is a time (ms) or null'; } return null; } });
+/* @order @fold @owner — adding one fact to the orders (src/orders/03-fold.js) */
 /* @order @owner @fact — who asked or decided an owner request */
 function byErr(p) { return (isStr(p.by, 80) && (p.byId == null || isStr(p.byId, 64))) ? null : 'by names the person'; }
 registry.registerType('order.discountRequested', { aggregate: AGG, tier: 'immediate',
@@ -388,6 +391,7 @@ const INC = {
       o.voidedAt = p.at; o.voidValue = p.value; o.voidReason = p.reason; o.voidNoted = true; return;
     }
     if (e.type === 'order.timesNoted') { ['pickedAt', 'deliveredAt', 'readyAt'].forEach(function (k) { if (k in p) o[k] = p[k]; }); o.timesNoted = true; return; }
+/* @fold @assemble @order — what an order shows, and assembly bays (src/orders/04-view.js) */
     if (e.type === 'order.happyBagReminded') { if (!o.happyBagReminded) o.happyBagReminded = happened(p, e); return; }
     if (e.type === 'order.archived') { archiveStep(s, o, p, e); return; }
     if (e.type === 'order.unarchived') { if (o.archived) unarchive(s, o, happened(p, e), p.reason, (Number.isInteger(p.hold) && p.hold > 0) ? p.hold : happened(p, e)); return; }

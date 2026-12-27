@@ -1,0 +1,254 @@
+{
+ "station/app.js": {
+  "is": "0c81bdd55e45d331",
+  "pieces": [
+   "01-basics.js",
+   "02-trail-and-start.js",
+   "03-header-and-tabs.js",
+   "04-connect-and-home.js",
+   "05-stock-and-supplies.js",
+   "06-time-clock.js",
+   "07-search-and-booking.js",
+   "08-messages-and-tags.js",
+   "09-staff-board.js",
+   "10-checklists-and-quote.js",
+   "11-money-owed.js",
+   "12-customers.js",
+   "13-pickup-pieces.js",
+   "14-pickup-panel.js",
+   "15-pickup-cards.js",
+   "16-pickup-pay.js",
+   "17-quick-drop.js",
+   "18-intake-actions.js",
+   "19-order-page.js",
+   "20-order-changes.js",
+   "21-garment-and-refund.js",
+   "22-detail-start.js",
+   "23-detail-tags.js",
+   "24-detail-warnings.js",
+   "25-detail-screen.js",
+   "26-detail-steps.js",
+   "27-detail-finish.js",
+   "28-detail-actions.js",
+   "29-detail-scan.js",
+   "30-assemble-bags.js",
+   "31-assemble-screen.js",
+   "32-rack.js",
+   "33-rack-drawer-route.js",
+   "34-route-screen.js",
+   "35-route-door.js",
+   "36-printing.js",
+   "37-office-reports.js",
+   "38-office-payroll.js",
+   "39-office-customers.js",
+   "40-office-lists.js",
+   "41-office-hub.js",
+   "42-office-cards.js",
+   "43-office-prices.js",
+   "44-office-stores.js",
+   "45-office-staff.js",
+   "46-office-forms.js",
+   "47-cards-and-links.js",
+   "48-keyboard.js",
+   "49-quick-look.js",
+   "50-clicks-and-start.js"
+  ]
+ },
+ "hub/server.js": {
+  "is": "2c99473463157b95",
+  "pieces": [
+   "01-start.js",
+   "02-doors-and-texts.js",
+   "03-texts-held.js",
+   "04-card-watch.js",
+   "05-card-doors.js",
+   "06-sweeps.js",
+   "07-jobs.js",
+   "08-routes-1.js",
+   "09-routes-2.js",
+   "10-serve.js"
+  ]
+ },
+ "core/routedoor.js": {
+  "is": "ec0b6ed71cac4cf0",
+  "pieces": [
+   "01-door-money.js",
+   "02-door-pay.js",
+   "03-stops.js",
+   "04-walk.js",
+   "05-alterations.js",
+   "06-kit-1.js",
+   "07-kit-2.js",
+   "08-kit-3.js"
+  ]
+ },
+ "core/ar.js": {
+  "is": "b444cb5e65bf5d95",
+  "pieces": [
+   "01-basics.js",
+   "02-owed.js",
+   "03-statement-book.js",
+   "04-statement-paper.js",
+   "05-statement-send.js",
+   "06-statement-screen.js",
+   "07-kit.js"
+  ]
+ },
+ "core/pickup.js": {
+  "is": "7e11e95b8866b277",
+  "pieces": [
+   "01-totals.js",
+   "02-order-history.js",
+   "03-panel.js",
+   "04-credit-and-reversal.js",
+   "05-hold-and-receipt.js",
+   "06-kit.js"
+  ]
+ },
+ "hub/cardpointe.js": {
+  "is": "4da46e56ef23d309",
+  "pieces": [
+   "01-machine.js",
+   "02-one-charge.js",
+   "03-gateway.js",
+   "04-look-again.js",
+   "05-actions.js"
+  ]
+ },
+ "core/cardonfile.js": {
+  "is": "95e7683e983bb4e5",
+  "pieces": [
+   "01-charge.js",
+   "02-decline.js",
+   "03-add-and-charge.js",
+   "04-links.js",
+   "05-kit.js"
+  ]
+ },
+ "hub/links.js": {
+  "is": "159d7453b5ae79c9",
+  "pieces": [
+   "01-messages.js",
+   "02-prepay.js",
+   "03-booking.js",
+   "04-routes.js"
+  ]
+ },
+ "hub/services.js": {
+  "is": "2739249e47eddeff",
+  "pieces": [
+   "01-tracking.js",
+   "02-reminders.js",
+   "03-routes.js"
+  ]
+ },
+ "aggregates/money.js": {
+  "is": "0220997628730f94",
+  "pieces": [
+   "01-cash.js",
+   "02-checks.js",
+   "03-drawer-and-credit.js",
+   "04-fold.js",
+   "05-view.js"
+  ]
+ },
+ "aggregates/orders.js": {
+  "is": "ee443f92b28a0ea3",
+  "pieces": [
+   "01-checks.js",
+   "02-steps.js",
+   "03-fold.js",
+   "04-view.js"
+  ]
+ },
+ "core/custform.js": {
+  "is": "3864e36c61bb411e",
+  "pieces": [
+   "01-basics.js",
+   "02-form.js",
+   "03-save.js"
+  ]
+ },
+ "core/reports.js": {
+  "is": "04d00fb2e7db4f96",
+  "pieces": [
+   "01-numbers.js",
+   "02-screens.js",
+   "03-drawer.js"
+  ]
+ },
+ "core/production.js": {
+  "is": "2667dad7c2933ac5",
+  "pieces": [
+   "01-batches.js",
+   "02-closing.js",
+   "03-screen.js"
+  ]
+ },
+ "core/detailedit.js": {
+  "is": "73c723d9c032a79a",
+  "pieces": [
+   "01-draft.js",
+   "02-prices.js",
+   "03-damage.js"
+  ]
+ },
+ "hub/authority.js": {
+  "is": "75556df4e7e075ee",
+  "pieces": [
+   "01-who-may.js",
+   "02-guards.js",
+   "03-prices.js"
+  ]
+ },
+ "core/station.js": {
+  "is": "1d4f58824f06458f",
+  "pieces": [
+   "01-start.js",
+   "02-send.js",
+   "03-state.js"
+  ]
+ },
+ "hub/hub.js": {
+  "is": "0773a4549ce75e61",
+  "pieces": [
+   "01-keys-and-start.js",
+   "02-receive.js"
+  ]
+ },
+ "core/route.js": {
+  "is": "37d2d3b52af9a53b",
+  "pieces": [
+   "01-lists.js",
+   "02-stops.js"
+  ]
+ },
+ "core/payroll.js": {
+  "is": "78b15b3678296ec8",
+  "pieces": [
+   "01-hours.js",
+   "02-pay.js"
+  ]
+ },
+ "core/asmextras.js": {
+  "is": "e8db2e0658d3a75b",
+  "pieces": [
+   "01-scan-help.js",
+   "02-bays.js"
+  ]
+ },
+ "core/vanscan.js": {
+  "is": "19051a3811bd3619",
+  "pieces": [
+   "01-camera.js",
+   "02-alterations.js"
+  ]
+ },
+ "core/keys.js": {
+  "is": "50f1810b0fd17450",
+  "pieces": [
+   "01-session.js",
+   "02-moves.js"
+  ]
+ }
+}

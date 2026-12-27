@@ -15,7 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: node tools/bundle.js
+      - run: git diff --exit-code   # what was committed is what the pieces in src/ make
       - run: node tools/check.js
+      - run: node tools/pieces-check.js
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -88,9 +90,9 @@ jobs:
           cp /tmp/quick.js core/quick.js; curl -fsS http://127.0.0.1:8790/v2/health/live; test ! -e /opt/dcpos/app.new
       - name: a hub that does not start is put back
         run: |
-          cp hub/server.js /tmp/server.js; sed -i '0,/^if (require.main === module)/s//if (require.main === module) process.exit(3);\nif (require.main === module)/' hub/server.js; ! cmp -s hub/server.js /tmp/server.js
+          cp hub/server.js /tmp/server.js; sed -i '0,/^if (require.main === module)/s//if (require.main === module) process.exit(3);\nif (require.main === module)/' src/server/10-serve.js; node tools/bundle.js; ! cmp -s hub/server.js /tmp/server.js
           if sudo bash setup/server.sh hub.maple.test; then echo "it went in"; exit 1; fi
-          cp /tmp/server.js hub/server.js; curl -fsS http://127.0.0.1:8790/v2/health/live
+          git checkout src/server/10-serve.js; node tools/bundle.js; cmp hub/server.js /tmp/server.js; curl -fsS http://127.0.0.1:8790/v2/health/live
       - name: the backup opens, and a lost shop comes back from it (SETUP.md, step 6)
         run: |
           for i in $(seq 1 75); do sudo test -s /opt/dcpos/data/offsite/dcpos-hub.enc && break; sleep 10; done

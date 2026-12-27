@@ -1,3 +1,4 @@
+/* @money @card @pickup — the driver at the door: who owes what, and a card on file (src/routedoor/01-door-money.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -126,6 +127,7 @@ function collectionAdd(o,c,amount,method,reason,detail){ try{
 }catch(e){} }
 /* @money @collections — close a chase record once the money is in—the one place that decides a debt is finished */
 function collectionClose(rec,status,how,ts){ if(!rec) return; var now=ts||Date.now(); rec.status=status; rec.clearedBy=empName()||'—'; rec.clearedAt=now; rec.clearedHow=how; rec._t=now; }
+/* @route @money @collections — at the door: a declined card, cash and check, finishing the stop, the next Wednesday (src/routedoor/02-door-pay.js) */
 /* @render — the bold rule-off total row, shared so every screen's total looks the same */
 function spotTotalRow(cells){
   return '<tr style="border-top:2px solid #333;font-weight:800;background:#f4f6f8">'+
@@ -365,6 +367,7 @@ function routeBag(cid, opts){ var c=cust(cid); if(!c) return; opts=opts||{}; try
   saveDB(); toast('🛍 Happy bag created · '+num+(_note?' · 🔔 reminder on it':'')+' — stop closed'); go('driver'); }
 /* @customer — is this record a place of business—an identity question, deliberately not a billing flag */
 function custIsBiz(c){ return !!(c && (c.isBusiness || String(c.business||'').trim())); }
+/* @route @order @customer — the list of stops, the driver's walk through them, and pausing (src/routedoor/03-stops.js) */
 /* @route @stop — everyone behind one door, by the same definition the board and the wizard both use */
 function stopMembers(sc){ if(!sc) return [];
   var key=stopKeyOf(sc);
@@ -594,6 +597,7 @@ function wizStepTo(step){ var w=wizGet(); if(!w) return; w.step=step; w.moved=tr
 /* @route @wizard — one-tap ± on the driver's count */
 function wizBump(field,by){ var w=wizGet(); if(!w) return; var me=wizMe(); if(!me) return;
   me[field]=Math.max(0,(+me[field]||0)+by); me.touched=true; w.moved=true; wizSave(); try{ render(); }catch(e){} }
+/* @route @order @rack — the driver's walk: counting bags, confirming, skipping, and stops of the day (src/routedoor/04-walk.js) */
 /* @route @wizard — leave a stop without finishing it */
 function wizAbandon(){ var w=wizGet();
   if(w){ var _parked=wizPark(w);
@@ -868,6 +872,7 @@ function shopDay(t){ try{ return new Date(t).toLocaleDateString('en-US',{timeZon
 function shopDayText(t){ try{ return fmtDate(new Date(t).toLocaleDateString('en-CA',{timeZone:SHOP.TIMEZONE})); }catch(e){ return shopDay(t); } }
 /* @order @rack — is this order at the alterations vendor right now? */
 function isOutToAlter(o){ return !!o && o.rackLoc==='🧵 Out to Alterations'; }
+/* @route @money @card — alterations picked up and handed over, and stops the office pushed (src/routedoor/05-alterations.js) */
 /* @route @scan — an ALTERATIONS QR read by the route scanner */
 function routeAltDo(code){ var f=findByScan(code), o=f&&f.order; if(!o){ rkFlash('Not found: '+code,false); return; }
   if(o.status==='PickedUp'||o.status==='Void'){ rkFlash(o.number+' is '+(o.status==='Void'?'void':'already picked up')+'. Not sent to alterations.',false); return; }
@@ -1049,6 +1054,7 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
   const o0 = new Set(os.map(function (o) { return o.id; })), log0 = new Set(DB.routeLog), dc0 = Object.create(null); os.forEach(function (o) { dc0[o.id] = o.driverCount ? JSON.stringify(o.driverCount) : ''; });
   const st0 = Object.create(null), sn0 = Object.create(null), rl0 = Object.create(null), ota0 = Object.create(null); os.forEach(function (o) { st0[o.id] = o.status; sn0[o.id] = o.stopNote || ''; rl0[o.id] = o.rackLoc || ''; ota0[o.id] = (o.outToAlter && o.outToAlter.at) || 0; });
   let mismatch = null;
+/* @card — connects the door to the records, part 1 of 3 (src/routedoor/06-kit-1.js) */
   let doorCid = null;
   const credUsed = Object.create(null), credDone = Object.create(null), cr0 = Object.create(null), colIds = new Set(); cs.forEach(function (c) { cr0[c.id] = Math.round((+c.credit || 0) * 100); });
   const doorCredit = function (c, ords) { if (!c) return 0; const list = (ords || []).filter(function (o) { return o && !credDone[o.id]; }).map(function (o) { credDone[o.id] = 1; return v2o[o.id]; }).filter(Boolean); if (!list.length) return 0;
@@ -1176,6 +1182,7 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
     genOrderNumber: function (sid) { return u.genOrderNumber ? u.genOrderNumber(sid, DB.orders) : ''; },     custIsRoute: rk.custIsRoute, routePromise: function (sid) { return qk().routePromise(sid); },
     promiseDefault: function (sid) { return qk().promiseDefault(sid); }, promiseClosedName: function (iso, sid) { return qk().promiseClosedName(iso, sid); }, promiseOpenISO: function (iso, sid) { return qk().promiseOpenISO(iso, sid); }, isClosedDay: function (d) { return qk().isClosedDay(d); } });
   const rc = k.routeCheckout;
+/* @money @card @route — connects the door to the records, part 2 of 3: card and cash at the door, and what is left over (src/routedoor/07-kit-2.js) */
   /* @card — the card at the door */
   /* @route @money @card @switch */
   k.routeCheckout = function (cid, method) {
@@ -1329,6 +1336,7 @@ function credit1053(v, cid, cents, cp, store, note, what, gone, by, at, sug) {
 }
 /* @money */
 function part1053(x) { if (x && typeof x === 'object') { const c = Number(x.cents); return { id: String(x.id || x.orderId || ''), cents: Number.isInteger(c) && c >= 0 ? c : null }; } return { id: String(x || ''), cents: null }; }
+/* @money @card @owner — connects the door to the records, part 3 of 3: a sale is booked once (src/routedoor/08-kit-3.js) */
 /* @money @card */
 function feeOf1053(cf, cents) { if (!cf || !cf.enabled) return 0; for (let f = 0; f <= Math.ceil(cents * 0.031) + 1; f++) if (prepayM.cardFeeCents(cf, cents - f) === f) return f; return 0; }
 /* @card @money @owner @admin @credit */

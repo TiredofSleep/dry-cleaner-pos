@@ -1,3 +1,4 @@
+/* @money @drawer @fact — cash, change, and rounding (src/money/01-cash.js) */
 'use strict';
 const registry = require('../core/registry');
 const hlc = require('../core/hlc');
@@ -165,6 +166,7 @@ registry.registerType('payment.voided', { aggregate: AGG, tier: 'immediate',
 registry.registerType('payment.refunded', { aggregate: AGG, tier: 'immediate',
   doc: 'Money given back after settlement. payload {paymentId, cents, reason, cp?: {retref}, reversal? (true: the owner\'s 💳 Payments & reversals), orderId? (the order it was refunded on — a prepay spread over bags gives back that bag\'s share), store? (the drawer the cash left — the older system takenStore:homeStore())}. Never more than is left on the payment.',
   validate: function (p) { if (!isStr(p.paymentId)) return 'paymentId is required'; if (!isCents(p.cents)) return 'cents must be whole cents, 1..' + MAX_CENTS; if (!isStr(p.reason, 200)) return 'a refund needs a reason'; if (p.reversal != null && p.reversal !== true) return 'reversal is true or absent'; return backBad(p); } });
+/* @money @fold @card — what a money fact must look like, and payments that look alike (src/money/02-checks.js) */
 /* @money @refund @drawer — refuses a give-back naming a store or an order that is not one */
 function backBad(p) { if (p.store != null && !isStr(String(p.store), 8)) return 'store, when given, names the store whose drawer the money left'; if (p.orderId != null && !isStr(p.orderId)) return 'orderId, when given, names the order'; return null; }
 /* @money @refund @report — a give-back as the reports list it */
@@ -302,6 +304,7 @@ function doubleCollect(e, p, cols, notes) {
 const BARE = ['customers', 'alias', 'byOrder', 'earmarks', 'openAt', 'arNet', 'arFirst'];
 /* @money @fold — a checkpoint's copy */
 function bare(s) { for (let i = 0; i < BARE.length; i++) { const d = s[BARE[i]]; if (d && Object.getPrototypeOf(d) !== null) Object.setPrototypeOf(d, null); } }
+/* @money @fold @credit — the drawer, credit, and which payment belongs to which order (src/money/03-drawer-and-credit.js) */
 /* @money @credit @fold — store credit's grants */
 function grants(s) { return s.creditGrants || (s.creditGrants = []); }
 /* @money @credit @fold — the suggested store credits */
@@ -498,6 +501,7 @@ function feeAside(s, c, payId) { c.voided = true; c.duplicateOf = payId; acct(s,
   s.notes.push({ kind: 'double-bill', eventId: c.id, of: payId, orderId: c.orderId || null, custId: c.custId, cents: c.cents, leftover: /^Owed back — /.test(String(c.note || '')) || undefined, why: (/^Owed back — (?:given as store credit|store credit suggested)/.test(String(c.note || '')) ? 'the left-over charge of ' : 'the card fee of ') + dollars(c.cents) + ' (fact ' + c.id + ') came with a card payment (fact ' + payId + ') that is the same CardPointe order counted already, so it was not added' }); }
 /* @money @customer @fold */
 function mergeRoots(s) { const out = new Set(); for (const k in s.alias) out.add(res(s, k)); return out; }
+/* @card @money @fold — adding one fact to the books (src/money/04-fold.js) */
 /* @money @card @drawer @credit @refund @fold — one fact into the money */
 function stepOne(s, e, p) {
     const charges = s.charges, payments = s.payments, byCardOrder = s.byCardOrder, byCardBase = s.byCardBase, customers = s.customers, notes = s.notes, adjustments = s.adjustments, creditUses = s.creditUses, returns = s.returns;
@@ -690,6 +694,7 @@ function moneyView(s) {
     creditProposals: proposals(s).map(function (x) { const o = Object.assign({}, x, { custId: res(s, x.custId) }); if (x.status === 'open' && x.cpOrder && copyOf1056(s, x)) o.copy = true; return o; }) };
 }
 const INC = {
+/* @money @fold @card — what the books show, and the ledger (src/money/05-view.js) */
   /* @money @fold — nothing charged, paid, held or counted yet */
   init: function () {
     return { charges: new Map(), payments: new Map(), byCardOrder: new Map(), byCardBase: new Map(), customers: Object.create(null), notes: [], adjustments: [], creditUses: [], creditGrants: [], returns: [],

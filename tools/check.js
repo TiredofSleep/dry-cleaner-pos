@@ -55,6 +55,7 @@ async function day(dir) {
   all.forEach(function (f) { try { new vm.Script('(function (exports, require, module, __filename, __dirname) {' + fs.readFileSync(at(f), 'utf8').replace(/^#!.*/, '') + '\n})', { filename: f }); } catch (e) { broken.push(f + ': ' + e.message); } });
   say(!broken.length, all.length + ' scripts read' + (broken.length ? ' — ' + broken.join('; ') : ''));
   const fresh = cp.spawnSync(process.execPath, [at('tools/bundle.js'), '--gate'], { encoding: 'utf8' }); say(fresh.status === 0, 'the tablets\' file is fresh' + (fresh.status === 0 ? '' : ' — run: node tools/bundle.js'));
+  const P = require('./parts'); let odd = ''; try { odd = Object.keys(P.PROGRAMS).filter(function (f) { return P.changed(ROOT, f); }).join(', '); } catch (e) { odd = e.message; } say(!odd, 'the big files are their pieces in src/' + (odd ? ' — not so: ' + odd + ' — run: node tools/bundle.js' : ''));
   let why = ''; try { why = require('../core/stores').wrong(require('../core/shop')) || ''; } catch (e) { why = e.message; } if (!say(!why, 'core/shop.js is whole' + (why ? ': ' + why : ''))) { console.log('\nFix core/shop.js first.'); process.exit(1); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcpos-check-'));
   try { await day(dir); } catch (e) { say(false, 'the made-up day stopped: ' + (e && e.stack || e)); } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }

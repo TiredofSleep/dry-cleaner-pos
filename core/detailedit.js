@@ -1,3 +1,4 @@
+/* @detail @settings @assemble — detailing: the lists to choose from, and a ticket's draft (src/detailedit/01-draft.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -178,6 +179,7 @@ function stampPieces(lines, saved, who, now) {
   return out;
 }
 const prefsM = require('./prefs'), garmentsM = require('../aggregates/garments');
+/* @detail @price @order — detailing: prices typed by hand and changed later (src/detailedit/02-prices.js) */
 /* @detail @price @garment — a ticket whose price is SET */
 function priceSet(o) { return !!o && !o.voided && (o.status === 'ready' || o.status === 'pickedup'); }
 const CARD_KEYS = ['desc', 'brand', 'color', 'pattern', 'priceId'];
@@ -346,6 +348,7 @@ function priceCents(s) {
 }
 /* @detail @price @input — what the price box tells the person when what they typed keeps no price */
 function priceWhy(s) { const t = String(s == null ? '' : s).trim(); return priceCents(t) || ['', '$', '0', '0.', '.'].indexOf(t) >= 0 ? '' : 'Type a price from $0.01 to $1,000'; }
+/* @detail @price @garment — detailing: damage, and redo at no charge (src/detailedit/03-damage.js) */
 /* @detail @price @render — the price box on a describe-&-price piece */
 function askPriceBox(l, it, set) {
   if (!it || !it.askPrice) return '';

@@ -1,3 +1,4 @@
+/* @permission @hub @refund — what each person may do, and refunds and voids (src/authority/01-who-may.js) */
 'use strict';
 const SHOP = require('../core/shop');
 const staffAgg = require('../aggregates/staff');
@@ -231,6 +232,7 @@ function moneyOn(readers, id, staged) {
   if ((staged || []).some(function (x) { return MONEY_ON_ORDER[x.type] && orderIdsOf(x.payload, x.type).indexOf(id) >= 0; })) mo.paid = (Number(mo.paid) || 0) + 1;
   return mo;
 }
+/* @hub @order @permission — the hub's second look at every fact before it takes it (src/authority/02-guards.js) */
 /* @permission @order @money @price — a Ready ticket re-priced */
 function setFixGuard(o, mo, who, staff, was, seenReadyAt) {
   const why = detailedit.setFixWhy(o, { orders: o ? { [o.id]: mo || {} } : {} }); if (why) return 'a Ready ticket is not re-priced when ' + why;
@@ -460,6 +462,7 @@ function judgeFor(o) {
   const CHANGES = { 'employee.set': 1, 'staff.roles': 1 };
   const grantCheck = o && typeof o.grantCheck === 'function' ? o.grantCheck : null;
   const scopeOf = o && typeof o.scopeOf === 'function' ? o.scopeOf : null;
+/* @permission @hub @order — why a price may be changed (src/authority/03-prices.js) */
   /* @permission @hub @fold — the staff facts and refunds read up to now */
   const staffNow = function (master, staged) {
     if (master.length < seen) { seen = 0; facts = []; memoKey = ''; refunds = new Map(); }

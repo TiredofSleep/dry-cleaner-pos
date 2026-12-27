@@ -1,3 +1,4 @@
+/* @permission @employee @fold — escaping, money, stores, toasts, recording a fact, moving between screens, and signing in with a PIN (src/app/01-basics.js) */
 (function () {
   'use strict';
   var V2 = window.V2;
@@ -244,6 +245,7 @@
   /* @employee — a person's name by id, or the id itself when nobody on file has it */
   function empName(v, id) { var e = V2.employees.emp(v.staff, id); return e ? e.name : id; }
   var TL = null;
+/* @sync @screen @customer — the trail of what somebody pressed, reserved work, and starting the tablet and its sync (src/app/02-trail-and-start.js) */
   /* @trail — the tap trail's kit on this tablet */
   function tlKit() { return TL || (TL = V2.trail.kitFor({ window: window, token: function () { return (S && S.accessToken) || ''; }, online: function () { return !!(S && S.accessToken && !S.readOnly); },
     fetch: function (u, o) { return fetch(u, o); }, sendBeacon: function (u, text) { try { return navigator.sendBeacon(u, new Blob([text], { type: 'text/plain' })); } catch (e) { return false; } },
@@ -443,6 +445,7 @@
 
   /* @render @screen — draw the screen */
   function main(html) { try { resvKit().sync(); if (tab !== 'customers' && tab !== 'qlook') { var rg = resvGate(); if (rg) html = rg; } } catch (e) {}     var m = document.getElementById('main'), bx = boxesKit(); html = bx.withBar(html);   if (!bx.mainNeeds(m, html)) return; var bk = bx.keep(m); m.innerHTML = html; bx.mainDrawn(m, html); bx.put(bk); }
+/* @sync @startup @screen — the header, the tabs, reloading for a new version, drawing the page, and a new shop's first day (src/app/03-header-and-tabs.js) */
   /* @input @render — is someone typing in a box on the screen right now? A sync never redraws under their fingers */
   function typing() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && document.getElementById('main').contains(a)); }
   var boxesK = null;
@@ -640,6 +643,7 @@
       '<p class="muted" style="font-size:13px;margin-top:8px">"Work it out from the name": Assembly → all stores · a name with ' + V2.stores.counterNames(' or ') + ' in it → that store · anything else → the plant.</p></div>');
   }
   var STORE_HOW = 'dcpos-v2-store-how';
+/* @screen @permission @hub — connecting a tablet to the hub, choosing its store, and the Home screen (src/app/04-connect-and-home.js) */
   /* @store @station */
   function setupStoreOptions() { return '<option value="">Work it out from the name</option>' + V2.stores.counterIds.filter(function (id) { return !storeShut(id); }).map(function (id) { return '<option value="' + id + '">' + esc(V2.stores.name(id)) + '</option>'; }).join('') + '<option value="all">🏢 All stores</option>'; }
   /* @store */
@@ -829,6 +833,7 @@
   var drawerCloser = null;
   /* @bag @drawer @employee — the drawer's closer, for two minutes after the PIN */
   function closerNow() { return drawerCloser && Date.now() - drawerCloser.at < 120000 ? drawerCloser : null; }
+/* @owner @bag @permission — inventory, supplies, and the owner's list of things to decide (src/app/05-stock-and-supplies.js) */
   /* @bag @drawer */
   window.drawerProdDo = function () { var k = prodKit(views(), closerNow()), r = k.drawerProdDo(); render(); return r; };
   /* @bag @permission */
@@ -968,6 +973,7 @@
   }
 
   var clk = null;
+/* @timeclock @employee @permission — the time clock and a person's own page: shifts, breaks, corrections (src/app/06-time-clock.js) */
   /* @timeclock @employee — who the Clock screen is talking to */
   function clkWho(v) { if (!clk || Date.now() - clk.at > 60000) { clk = null; return null; } return V2.employees.emp(v.staff, clk.empId); }
   /* @timeclock @render — a length of time shown as hours with two decimals, e.g */
@@ -1139,6 +1145,7 @@
   }
 
   var srch = { q: '', hsl: null }, srchKit = null, srchN = -1;
+/* @customer @order @permission — the search screen, a new customer, and booking a pickup (src/app/07-search-and-booking.js) */
   /* @nav @keyboard — Back, Esc or the phone's back gesture */
   window.goBack = function () { keysKit().goBack(); };
   /* @nav @customer — the Search kit */
@@ -1295,6 +1302,7 @@
   /* @customer @nav — a customer chosen in a popup */
   window.pickCustomer = function (id) { window.closeModal(); searchOpenCust(id); };
 
+/* @sms @customer @screen — customer texts in and out, the text log, heat-seal tags, and texts that wait (src/app/08-messages-and-tags.js) */
   /* @sms @render @screen — the Messages screen */
   function renderMessages() {
     if (mlView) { renderMsgLogView(); return; }
@@ -1412,6 +1420,7 @@
     pinAsk({ title: '📣 Send the group text', sub: n + ' customer' + (n === 1 ? '' : 's') + ' — a manager\'s PIN sends it. It can\'t be undone once sent.', ok: '📣 Send now', need: 'customers', gate: 'group text', go: function (emp, v2) { bcKit(v2 || views(), emp).bcDoSend(); } }); };
   var bd = { view: null, draft: { to: 'owner', with: [], text: '', files: [] }, replyText: '', replyFiles: [], busy: 0, who: '', arm: null, fold: {} };
   var sh = { draft: { title: '', file: null, auto: false, sending: '' }, busy: 0, arm: null, gen: 0, pick: 0, hol: null };
+/* @print @fact @fold — the staff board: threads, files, pictures and printing (src/app/09-staff-board.js) */
   /* @admin @feedback — who is on this tablet for the board */
   function bdMe(v) { return admEmp(v) || (op ? V2.employees.emp(v.staff, op.empId) : null); }
   /* @admin @feedback — the board's context on this tablet */
@@ -1576,6 +1585,7 @@
     var st = holStores(v).filter(function (s) { return s.id === sid; })[0]; if (!st) { toast('🎄 Pick the store — nothing was printed', true); return; }
     framePrint(null, V2.board.holPageHtml({ close: close, back: back, line: line, storeName: st.name, phone: st.phone }));
     toast('🖨 The print box opens — the sign for ' + st.name + ', one letter page; print as many as you need'); }
+/* @fact @print @screen — the daily checklists, the quote screen, and who owes (src/app/10-checklists-and-quote.js) */
   /* @admin @fact @print */
   function shAct(act, b) {
     var v = views(), me = bdMe(v), id = b.dataset.id, adm = !!(me && V2.staff.can(me, 'admin', v.staff.rolePerms));
@@ -1739,6 +1749,7 @@
       drawerCheckedIn: function () { return pkDrawer(v); }, requireDrawer: function () { if (pkDrawer(v)) return true; toast('💵 Count a drawer in first — cash goes in the drawer', true); return false; },
       post: function (path, body) { return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ token: S.accessToken }, body)) }).then(function (r) { return r.json(); }).then(function (j) { return j && j.pin && j.door1093 ? pinRetry1093(j, path, body) : j; }); },
       onSave: saveAs(function () { return me ? me.id : null; }) }); }
+/* @collections @money @card — collecting what is owed: statements, credit first, cash, card on file (src/app/11-money-owed.js) */
   /* @ar @render */
   function owedStatementsHtml(v) {
     owedW.__disc = window.__disc = window.__disc || {};
@@ -1901,6 +1912,7 @@
       owedCardRun(cid, 'reader');
     }
   }
+/* @pickup @customer @order — the customer list and page, and the first half of the pickup screen's helpers (src/app/12-customers.js) */
   /* @ar @store — which store's accounts Money owed shows, or all */
   window.arScope = function (s) { owed.scope = String(s || 'all'); renderOwed(); };
   /* @ar @customer */
@@ -2076,6 +2088,7 @@
   }
   /* @pickup @order @nav — an order number that opens its order screen */
   function pkOrdLink(o) { return '<b class="num pk-ordlink" role="button" tabindex="0" data-act="ov-open" data-id="' + esc(o.id) + '" title="Open this order — change its promise date, see its pieces">' + esc(o.number) + ' ▸</b>'; }
+/* @pickup @money @card — pickup: which pieces, account customers, the payment plan and payment links (src/app/13-pickup-pieces.js) */
   /* @pickup @assemble @garment — where ONE piece of an order still with us is now */
   function pkPieceWhere(o, l) {
     if (o.status === 'ready') return { ok: true, w: '✅ on the rack' + (o.where ? ' · 📍 ' + o.where : '') };
@@ -2220,6 +2233,7 @@
     return '<div class="pk-note pk-credit"><b>🎟 Store credit ' + money(tot) + ' on file (used automatically toward what they owe). Tell the customer why it is there:</b>' + gs.map(function (g) {
       return '<br>• <b class="num">' + money(g.left) + '</b> — ' + esc(g.reason || 'no reason was written') + ' <span class="muted">(' + esc(g.by ? empName(v, g.by) : 'the shop') + (g.at ? ', ' + esc(new Date(g.at).toLocaleDateString([], { month: 'numeric', day: 'numeric' })) : '') + ')</span>'; }).join('') + '</div>';
   }
+/* @pickup @money @card — pickup: the panel with the tickets to hand over (src/app/14-pickup-panel.js) */
   /* @pickup @money @bag @render — the counter's hand-over for one customer */
   function pickupPanel(c, v, qkOpen, alarmed) {
     var p0 = pkFor(c.id);
@@ -2325,6 +2339,7 @@
   window.pickupSplitDo = function (oid) { pkKit(views()).pickupSplitDo(oid); };
   /* @pickup @price @owner — the owner's discount at pickup */
   window.addPickupDiscount = function (cid) { pkKit(views()).addPickupDiscount(cid); };
+/* @card @collections @money — pickup: a card payment whose answer never came, refusals, and booking a card sale (src/app/15-pickup-cards.js) */
   /* @collections — opens a PNP chase record's Collect box */
   window.collectionResolve = function (id) { pkKit(views()).collectionResolve(id); };
   /* @collections @drawer — records a chase record's collection the chosen way */
@@ -2449,6 +2464,7 @@
     trail('money', '⚠ CHARGE CAPTURED, PICKUP NOT COMPLETED · ' + money(card.cents) + ' · ref ' + (card.ref || '—'), { cid: c.id, who: custName(c) });
     cardFlowBroke(c.id, ((pkLists(c, views()).sel || [])[0] || {}).id || '', card, detail);
   }
+/* @pickup @money @drawer — pickup: finishing, cash and change, splitting a payment, the paid screen (src/app/16-pickup-pay.js) */
   /* @pickup @money @card — the hand-over's one sale */
   function pkComplete(cid, how, card, fee, extra) {
     var v = views(), c = v.customers.filter(function (x) { return x.id === cid; })[0]; if (!c) return;
@@ -2571,6 +2587,7 @@
   }
   window.addEventListener('keydown', pkQuickEnter, true);
   var qk = { cid: null, f: {} }, qkPick = null, qkSecond = null, dnPick = null;
+/* @quick @intake @bag — the quick drop: taking bags in, adding to a ticket, rush dates, happy bags (src/app/17-quick-drop.js) */
   /* @quick @intake */
   function quickKit(v) { var minted = []; return V2.quick.kitFor(v.pricebook, v.customers, { store: Number(store()) || 1, window: window, uid: function () { return uid('o'); },
     number: function (sid) { var num = V2.numbers.kitFor(v.orders.concat(minted), { band: numBand(), v1: v.pricebook.numbering === 'v1', logEvent: function (a, b) { toast(a + ' — ' + b, true); } }).next(sid); minted.push({ number: num }); return num; } }); }
@@ -2727,6 +2744,7 @@
     pinAsk({ title: 'Bag tag ' + String(q).toUpperCase() + ' — your PIN', sub: 'What you do here is written down under your name.', ok: 'Open', gate: 'home scan',
       go: function (emp) { leaveTab('customers'); op = { empId: emp.id, tab: 'customers' }; tab = 'customers'; hbKit(views()).bagScan(q, 'quick'); } });
     return true; }
+/* @detail @customer @intake — what the take-in buttons do, drafts, and the customer's notes and alarms (src/app/18-intake-actions.js) */
   /* @intake @bag @detail — the intake buttons */
   function intakeAct(act, b) {
     if (act === 'in-hb') { hbKit(views()).createExpressBag(b.dataset.id); render(); return; }
@@ -2903,6 +2921,7 @@
   function ppChipsHtml(o, v, open) { var k = pkKit(v), x = k.orderById[o.id]; return x && open > 0 ? '<span class="v1rep">' + k.prepayChips(x, open / 100) + '</span>' : ''; }
   /* @money @drawer @render */
   function ppCashHint(open) { var r = V2.money.cashTake(open); return r.roundCents ? '<span class="muted pk-round" style="font-size:13px">💵 Cash pays it all with ' + money(r.payCents) + ' (🪙 Cash rounding ' + (r.roundCents < 0 ? '−' : '+') + money(Math.abs(r.roundCents)) + ', the Common Cents Act) · a card or check is exact</span>' : ''; }
+/* @order @press @split — a ticket's own page: history, family of split tickets, spot checks, ready (src/app/19-order-page.js) */
   /* @order @money @render — one order on the customer card */
   function orderBlock(o, v, inDet) {
     var st = o.voided ? 'voided' : o.status;
@@ -3045,6 +3064,7 @@
   }
   /* @split @order — a split-off order's default promise */
   function splitDefaultPromise(v, o) { var d = new Date(); d.setDate(d.getDate() + 1); var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); try { return V2.quick.kitFor(v.pricebook, v.customers, { store: Number(o.store) || 1 }).promiseOpenISO(iso, Number(o.store) || 1); } catch (e) { return iso; } }
+/* @order @detail @fact — a ticket's page: promise dates, payment line, fixing a finished ticket (src/app/20-order-changes.js) */
   /* @order — the promise-date kit */
   function promKit(v) { return V2.promisedate.kitFor(v || views(), { toast: function (m) { toast(m); }, closeModal: function () { window.closeModal(); }, go: function () { render(); },
     record: function (oid, promise, was) { var p = { orderId: oid, promise: promise }; if (was) p.was = was; var ok = rec('order.promised', oid, Object.assign(p, (arguments[3] || {}).set), (arguments[3] || {}).by); if (ok) syncNow(); return ok; },
@@ -3148,6 +3168,7 @@
     if (!o.voided && st === 'ready') { var pkO = pkKit(v), pkB = pkO.orderById[o.id] ? pkO.pickupSplitBtn(pkO.orderById[o.id], o.id) : ''; if (pkB) h += '<div class="v1rep pk-v1" style="margin-top:8px">' + pkB + '</div>'; }
     return h;
   }
+/* @money @refund @screen — one garment's page, the ticket view, and refunds (src/app/21-garment-and-refund.js) */
   /* @garment @customer @screen */
   function garmentLook(o, v) {
     var g = pick.card, gl = V2.detailedit.garmentDraft(draftFromOrder(o), o, v.garments).lines, at = -1;
@@ -3254,6 +3275,7 @@
   }
   var chkArmed = null;
   var refunding = {};
+/* @detail @garment @order — detailing: ticket numbers, opening a ticket, notes, brands (src/app/22-detail-start.js) */
   /* @order @station */
   function numBand() { try { var b = parseInt(localStorage.getItem('dcpos-v2-numband-' + S.id), 10); return b > 0 ? b : 0; } catch (e) { return 0; } }
   /* @order — the next order number at this store from this tablet's band */
@@ -3427,6 +3449,7 @@
   }
   /* @detail @garment — where a tag sits against the rolls */
   function tagRollPlace(heads, t) { t = Number(t); var h = null, behind = false; heads.forEach(function (x) { if (x < t) h = x; else if (x > t && Math.floor(x / 1000) === Math.floor(t / 1000)) behind = true; }); return (h == null || behind) ? { head: null, next: null, gap: null } : { head: h, next: h + 1, gap: t - h - 1 }; }
+/* @detail @garment @customer — detailing: tag rolls and whose tag it is, the scan box, wash-and-fold (src/app/23-detail-tags.js) */
   /* @detail @garment @render — a NEW tag charged "HSL */
   function tagRollAsk(v, i, dg, via) {
     var heads = tagRollHeads(v, det ? det.draft.lines.map(function (l, k) { return k === i ? null : l; }) : []), pl = tagRollPlace(heads, dg);
@@ -3595,6 +3618,7 @@
   var attnQ = [], detRemAck = {};
   /* @assemble @detail @customer — one reminder queued to be read */
   function attnPush(x) { if (!x || !x.list || !x.list.length) return false; attnQ.push(x); attnShow(); return true; }
+/* @detail @price @order — detailing: warnings about a customer, redo at no charge, discounts, the ticket panel (src/app/24-detail-warnings.js) */
   /* @assemble @detail @screen */
   function attnShow() {
     var x = attnQ[0]; if (!x || document.getElementById(x.okId)) return; var fb = document.getElementById('formbox'); if (fb && fb.innerHTML) return;
@@ -3757,6 +3781,7 @@
     return '<div class="row" style="margin-top:12px;align-items:center;gap:8px;flex-wrap:wrap">' + (t && t.issue ? '<span class="bad">⚠️ ' + esc(t.issue.note || t.issue) + '</span>' + (t.issue.by ? ' <span class="muted">— flagged by ' + esc(t.issue.by) + '</span>' : '') + ' <button class="plain" data-act="ov-flagclear" data-id="' + esc(o.id) + '" data-i="' + ti + '">✓ Clear</button>'
       : '<span class="muted">🔒 ' + esc(o.number) + ' is ' + (o.status === 'pickedup' ? 'picked up' : 'Ready') + ': an issue on this piece is flagged on the order, under your name — a manager clears it.</span>' + (t ? ' <button class="plain" data-act="det-flag" data-id="' + esc(o.id) + '" data-i="' + ti + '">⚠️ Flag this piece</button>' : '')) + '</div>';
   }
+/* @detail @screen @price — detailing: the screen of one ticket and of one piece (src/app/25-detail-screen.js) */
   /* @detail @screen — the order on Detail */
   function renderDetailOrder(v, o) {
     detFollow(v, o);
@@ -3877,6 +3902,7 @@
       detPieceBtns() + '</div>');
     dxArm();
   }
+/* @garment @detail @press — detailing: going piece by piece, photos, spots, and reporting trouble (src/app/26-detail-steps.js) */
   /* @detail @garment @screen — the returning garment, ready to accept */
   function renderAccept(v, o, l, it, cP, priceNow, card) {
     var book = v.pricebook, row = function (f, label, val) { return '<div class="list-item ret-row" data-act="det-ret-edit" data-f="' + f + '" title="Tap to change"><span class="muted ret-k">' + label + '</span><b class="ret-v">' + val + '</b><span class="muted">✎ change</span></div>'; };
@@ -3993,6 +4019,7 @@
   window.newCustomerForm = function (pre) { tab = 'customers'; render(); cfOpen('__new', { phone: (pre && pre.phone) || '' }); };
   /* @intake @render — Home's banner for overnight drops waiting to be logged in */
   function dropFlag() { var n = logFold('dropbox').open.length; return n > 0 ? '<div class="panel" style="border:2px solid #1666b0;background:#eaf2fb;cursor:pointer;margin-bottom:10px" onclick="dropboxReview()"><b style="color:#11497f">📦 Drop box — ' + n + ' overnight drop' + (n === 1 ? '' : 's') + ' to log in</b> <span class="muted">— tap to match bags to customers</span></div>' : ''; }
+/* @detail @price @rack — detailing: stains, bulk work, finishing and saving (src/app/27-detail-finish.js) */
   /* @detail @price */
   function dxKit(v, it) { return V2.detailextras.kitFor(v.pricebook, { rateCents: it ? it.cents : 0 }); }
   /* @detail @render — a Wash & Fold piece's one-load flat price button and its contents note that prints on the ticket */
@@ -4144,6 +4171,7 @@
     var dBoard = det.board || ''; ls(detKey(o.id), null); det = null; if (opts.leave) { syncNow(); return; }
     if (typeof leaveTab === 'function') leaveTab('home'); if (op && op.tab === tab) op.tab = 'home'; tab = 'home'; render(); if (typeof homeBoardAgain === 'function') homeBoardAgain(dBoard); syncNow();    
   }
+/* @detail @price @permission — detailing: what its buttons do, and prices checked again (src/app/28-detail-actions.js) */
   /* @detail @price @hub */
   function repriceCheck(o, emp, go) {
     hubPost('/v2/reprice-check', { orderId: o.id, was: o.total, readyAt: Number.isInteger(o.readyAt) ? o.readyAt : null, actor: emp.id }).then(function (j) {
@@ -4292,6 +4320,7 @@
       var am = V2.detailextras.kitFor(book, { number: ao ? ao.number : '' }).alterationsPrice(det.draft, ae ? ae.value : 0); if (am === V2.pricing.TYPED_AMOUNT_WHY) { toast(am, true); return true; } toast(am); detKeep(); render(); return true;
     }
     if (act === 'det-alt-off') { detAltOff(v); return true; }
+/* @detail — detailing: what a scan does (src/app/29-detail-scan.js) */
     if (act === 'det-oc') {
       up = book.upcharges.filter(function (u) { return u.upId === b.dataset.up; })[0]; if (!up) return true;
       r = V2.pricing.toggleOrderCharge(det.draft.orderUpcharges.filter(function (u) { return !isDisc(u); }), up, { book: book });
@@ -4483,6 +4512,7 @@
   });
 
   var asmS = { last: null, msg: null, bulk: false, pick: null, ask: null, split: null };
+/* @assemble @bag @press — assembly: scans, bays, bags and splitting (src/app/30-assemble-bags.js) */
   /* @split @assemble @render */
   function asmSplitPanel(v, o) { if (!o || asmS.split !== o.id) return ''; var t = asmSplitTarget(v, o);
     if (!t) return '<div class="card note" style="margin-top:8px"><b>✂️ Nothing to split</b><p class="muted" style="margin:4px 0 0">Every ticket of ' + esc(o.number) + ' holds one piece. To hold a piece back, open the bag and un-assemble it, or change its promised date.</p><div class="row" style="margin-top:6px"><button class="plain" data-act="as-order" data-id="' + esc(o.id) + '">🔍 Open the order</button><button class="plain" data-act="as-split" data-id="' + esc(o.id) + '">Close</button></div></div>';
@@ -4717,6 +4747,7 @@
     asmS.pick = null;
     if (o2 && o2.status !== 'split') { asmScanAll(o2); asmFinalize(o2.id, 'always'); }
   }
+/* @assemble @bag @order — assembly: promise dates, the screen and its buttons (src/app/31-assemble-screen.js) */
   /* @assemble — a date on this order's store's shop calendar */
   function asmOpenDay(o, iso) { var st = Number(o.store) || 1, v = views(); try { return V2.quick.kitFor(v.pricebook, v.customers, { store: st }).promiseOpenISO(iso, st); } catch (e) { return iso; } }
   /* @assemble @bag */
@@ -4885,6 +4916,7 @@
   document.addEventListener('change', function (ev) { var t = ev.target; if (asmS.pick && t && t.dataset && t.dataset.pick) asmS.pick.checked[t.dataset.pick] = t.checked; });
 
   var rk = { pick: null, msg: null, manual: null, unrack: null, undo: null, sess: {} };
+/* @rack @sms @assemble — racking: scanning to a spot, the ready texts, undo (src/app/32-rack.js) */
   /* @rack — the rack mode in force */
   function rackModeNow(v) { return V2.rack.modeNow(rk.pick, v.pricebook.rackMode); }
   /* @rack — one order racked into THIS session */
@@ -5047,6 +5079,7 @@
     }
     return h + '</div>';
   }
+/* @drawer @money @rack — the rack screen, the cash drawer, and the start of the route (src/app/33-rack-drawer-route.js) */
   /* @rack @screen — the Rack screen */
   function renderRack() {
     var v = views(), cust = custOf(v), mode = rackModeNow(v), shop = v.pricebook.rackMode || 'last2', m = rk.msg, html = '', vans = V2.stores.routeStoreId != null || V2.stores.counterIds.length > 1;
@@ -5206,6 +5239,7 @@
       routeAltStop: function (cid) { window.routeAltStop(cid); },
       payLinkAsk: function (cid) { window.payLinkAsk(cid, false, true); } }, more || {})); }
   var pkW = {}, pkSig = null;
+/* @route @pickup @sms — the driver's screen: stops, scanning in the van, texts, adding a stop (src/app/34-route-screen.js) */
   /* @store @route — the delivery store */
   function routeStoreId(v) { var st = (v.pricebook && v.pricebook.stores) || {}, k = Object.keys(st).filter(function (id) { return !st[id].retired && V2.stores.isRoute(id, st[id].name); })[0]; return k ? Number(k) : null; }
   /* @route @driver @pickup — the pickup inbox kit on this tablet */
@@ -5398,6 +5432,7 @@
     render(); syncNow(); return true;
   }
 
+/* @route @card @screen — the driver at the door: checkout, alterations, and the route's buttons (src/app/35-route-door.js) */
   /* @route @wizard @screen — the stop's door */
   function renderRouteDoor(v) { var k2 = doorKit(v), cid = rt.door, w = k2.wizGet(), body;
     if (!k2.custById[cid]) { if (w && w.cid === cid) k2.wizClear(); rt.door = null; toast('That customer is not on this tablet any more — the stop was cleared', true); render(); return; }
@@ -5507,6 +5542,7 @@
   }
   var ROUTE_DRAWER_STORE = String(V2.stores.routeCounter);
   var PRINT_KEY = 'dcpos-v2-print';
+/* @print @settings @rack — tickets, tags and receipts to the printer, and the tablet's own settings (src/app/36-printing.js) */
   /* @print @switch @settings — whether this tablet sends tickets to a printer */
   function printOn() { return ls(PRINT_KEY) === 'on'; }
   var AGENT_KEY = 'dcpos-v2-useagent';
@@ -5610,6 +5646,7 @@
   /* @admin @permission */
   function admSubOk(v, s) { return s.slice(2).some(function (a) { return admCan(v, a); }); }
   var ADM_STATIONS = [['', 'Auto'], ['DT', 'Dry Press Tops'], ['DP', 'Dry Press Pants'], ['WT', 'Wet Press Tops'], ['WP', 'Wet Press Pants'], ['none', 'Not a pressed item']];
+/* @report @permission @payroll — the office: reports, taking the drawer, payroll's start, passwords (src/app/37-office-reports.js) */
   /* @report — a day as YYYY-MM-DD in local time */
   function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   /* @report — the Reports date range */
@@ -5769,6 +5806,7 @@
   window.emailPayroll = function (ref) { payrollKit(views(), ref).emailPayroll(ref); };
   /* @hub — a POST to the hub carrying this tablet's key, answered as JSON */
   function hubPost(path, body) { return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ token: S.accessToken }, body)) }).then(function (r) { return r.json(); }).then(function (j) { return j && j.pin && j.door1093 ? pinRetry1093(j, path, body) : j; }); }
+/* @payroll @timeclock @report — the office: payroll, time entries, and labor by store (src/app/38-office-payroll.js) */
   /* @payroll @email @switch */
   window.emailPayrollSend = function (how) { var v = views(); V2.payroll.kitFor(v.staff, v.clock, logFold('punches'), null, function (r) { return admCan(v, r); }, null, V2.stafftime.hubMailUi(payUi(v), hubPost)).emailPayrollSend(how); };
   /* @payroll @print */
@@ -5913,6 +5951,7 @@
     return '<form data-form="lab-move" data-id="' + esc(x.id) + '" class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><span>🏪 This shift\'s store: <b>' + (at.store ? esc(storeName(at.store)) : 'none yet') + '</b> <span class="muted">(' + esc(why) + ')</span></span>' +
       laborStoreSel(v, 'store', at.store, at.why === 'moved' ? ['', 'Back to the rules'] : null) + '<button class="plain">Move it</button></form>';
   }
+/* @order @owner @screen — the office: labor changes, credit proposals, the day at a glance (src/app/39-office-customers.js) */
   /* @admin @store @permission @fact */
   function laborSubmit(kind, d, id) {
     var v = views(), e = admEmp(v), bk = (v.pricebook && v.pricebook.stores) || {}, store = String(d.get('store') || '');
@@ -6036,6 +6075,7 @@
       if (rec('credit.issued', x.custId, { custId: x.custId, cents: x.cents, reason: (x.reason + ' (suggested by ' + (x.by || '—') + ')').slice(0, 200), proposalId: x.id }, pe.id)) { n++; cents += x.cents; } });
     return { n: n, cents: cents };
   }
+/* @screen @owner @audit — the office: customer tools, the activity log, theft watch, checklists, graphs (src/app/40-office-lists.js) */
   /* @customer @admin @render @screen @owner — Admin → Customers */
   function admCusts(v) {
     v = withAll(v);
@@ -6141,6 +6181,7 @@
     return h;
   }
   var hubStat = { at: 0, data: null, err: null, busy: false };
+/* @owner @hub @screen — the office: tablets, switches for texts, e-mail and cards, and the hub's alarms (src/app/41-office-hub.js) */
   /* @hub @admin */
   function loadHubStatus(force) { if (hubStat.busy || (!force && hubStat.at && Date.now() - hubStat.at < 30000)) return; hubStat.busy = true;
     fetch('/v2/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: S.accessToken }) }).then(function (r) { return r.json(); }).then(function (j) { hubStat.busy = false; hubStat.at = Date.now(); if (j && j.ok) { hubStat.data = j; hubStat.err = null; V2.print.textsAre(!(j.switches && j.switches.texting === false));     if (Number.isInteger(j.band)) { try { localStorage.setItem('dcpos-v2-numband-' + S.id, String(j.band)); } catch (e) {} } } else hubStat.err = (j && j.refused) || 'no answer'; if (tab === 'admin' || (tab === 'home' && newShop())) render(); }, function () { hubStat.busy = false; hubStat.at = Date.now(); hubStat.err = 'the hub did not answer'; if (tab === 'admin') render(); }); }
@@ -6224,6 +6265,7 @@
       (seen.length ? '<details style="margin-top:10px"><summary class="muted">Already seen (' + seen.length + ') — kept for the record; one that happens again opens again</summary>' + head + seen.map(row).join('') + '</tbody></table></div></details>' : '') + '</div>';
   }
   var cardHolds = { at: 0, busy: false, list: null, err: '', msg: '' };
+/* @card @email @owner — the office: card payments that wait for a person, and the outside services (src/app/42-office-cards.js) */
   /* @card @admin @hub */
   function loadCardHolds(force) { if (cardHolds.busy || (!force && cardHolds.at && Date.now() - cardHolds.at < 30000)) return; cardHolds.busy = true;
     payHub('held', {}).then(function (j) { cardHolds.busy = false; cardHolds.at = Date.now();
@@ -6345,6 +6387,7 @@
   function pdKit(v) { var e = admEmp(v); return V2.printdesign.kitFor(v, { window: window, document: document, can: function (r) { return admCan(v, r); }, modal: function (h) { window.__v1modal(h); }, closeModal: function () { window.closeModal(); }, toast: function (m) { toast(m); }, go: function () { pdSession = null; render(); },
     printRaw: function (text) { if (printOn()) sendToPrinter({ text: text, rack: '', qr: '', store: Number(store()) || 1, copies: 1 }, false); window.__v1modal('<h2>🖨 Test print</h2><p class="muted">' + (printOn() ? 'Sent to the printer — this is what prints.' : 'Printing is off on this tablet (Settings) — this is what would print.') + '</p><pre style="white-space:pre;font:13px/1.35 ui-monospace,monospace;overflow:auto">' + esc(text) + '</pre><div class="row"><button onclick="__pdBack()">← Back to the layout</button><button class="plain" onclick="closeModal()">Close</button></div>'); },
     onSave: saveAs(function () { return e ? e.id : null; }) }); }
+/* @price @settings @print — the office: the price list, bulk changes, extra charges, holidays (src/app/43-office-prices.js) */
   /* @print @settings @permission */
   window.printDesign = function (doc) { var v = views(); if (!admEmp(v) || !admCan(v, 'settings')) { toast('🔒 Print layouts are for someone allowed settings', true); return; } pdSession = pdKit(v); pdDoc = doc; pdSession.printDesign(doc); };
   /* @print @settings — from the on-screen test print back to the layout, the unsaved changes kept */
@@ -6474,6 +6517,7 @@
       '<label>Name<input name="holDueName" maxlength="60" autocomplete="off" placeholder="e.g. Thanksgiving"></label>' +
       '<label><input type="checkbox" name="holDueAlt" value="1"> ✂ Alterations only — the tailor\'s date: holds alterations tickets, never the rest</label>';
   }
+/* @employee @payroll @settings — the office: stores, shop settings, refunds, staff pay (src/app/44-office-stores.js) */
   /* @store @tax @settings @screen — Admin → Stores & rules */
   function admStores(v) {
     var pb = v.pricebook, ed = adm.edit && adm.edit.kind === 'store' ? adm.edit : null, h = '', ids = Object.keys(pb.stores).sort(function (a, b) { return Number(a) - Number(b); });
@@ -6598,6 +6642,7 @@
     return '<label class="wide">Main store <span class="muted">(labor by store) — their phone shifts, shifts added by hand, and their holiday, vacation and payout hours are filed here (a station with a home, a store in its name, or a name saying assembly or plant files its own). Set it when they start: it files every day of theirs. A later change counts from that day on: the shifts before it keep their store, and the holiday, vacation and payout hours of the pay period it falls in go to the new one.</span>' +
       laborStoreSel(v, 'mainStore', cur, !cur ? ['', 'Not set'] : Object.prototype.hasOwnProperty.call(bk, cur) ? null : [cur, storeName(cur)]) + '</label>';
   }
+/* @permission @employee — the office: the staff list, rights, and what its buttons do (src/app/45-office-staff.js) */
   /* @employee @admin @render — the staff list */
   function admStaffList(v) {
     var sf = v.staff, h = '', abil = V2.staff.ABILITIES;
@@ -6775,6 +6820,7 @@
     if (r.refused) { toast(r.refused, true); render(); return; }
     if (rec('pricebook.store.set', id, r.payload, e.id)) admDone(r.back ? '↩ ' + was.name + ' is open again' : was.name + ' is closed for good — everything it did is kept'); else render();
   }
+/* @payroll @timeclock @fact — the office: saving its forms (src/app/46-office-forms.js) */
   /* @payroll @timeclock @admin @fact */
   function admHol(v, act, empId, ref, hrs, why) {
     var e = V2.employees.emp(v.staff, empId); if (!e || !(ref > 0)) { render(); return; }
@@ -6905,6 +6951,7 @@
     }
   }
 
+/* @card @money @customer — running a card, cards on file, and payment links (src/app/47-cards-and-links.js) */
   /* @card @money @screen */
   function ownHeldAsk(action, body) {
     var cid = V2.owncard.own() && action === 'charge' && (cardHolds.list || []).length && body && body.context && body.context.cid, same = {}, x = null;
@@ -7066,6 +7113,7 @@
     var r = V2.cardedit.faceEdit(cd, { exp: val('ce-exp'), label: val('ce-label'), zip: val('ce-zip') }, Date.now()); if (r.refused) { toast(r.refused, true); return; } if (r.same) { toast('Nothing changed'); return; }
     pinAsk({ title: '✏️ Change a saved card', sub: r.words, ok: 'Save these details', gate: 'change a saved card', go: function (emp) {
       if (rec('card.edited', cid, { custId: cid, cardId: cardId, set: r.set, log: { type: 'Card changed', detail: r.words } }, emp.id)) { toast('✏️ Saved.' + (r.set.exp ? ' Tap 🔍 Test to ask the bank about the new date.' : '')); syncNow(); window.closeModal(); window.customerCard(cid); } } }); };
+/* @screen @card @pickup — working without a mouse, and the quick look's search (src/app/48-keyboard.js) */
   /* @card */
   window.payReaderCancel = function (cid) { var cr = window.__cardRun; window.__cardRun = null; if (cr) payHub('cancel', { store: cr.store }); window.closeModal(); if (cid) window.customerCard(cid); };
   /* @pickup @money */
@@ -7283,6 +7331,7 @@
   function qsFoldsBack(f) { var put = function (o, was) { Object.keys(o).forEach(function (k) { delete o[k]; }); Object.assign(o, was); }; window.__disc = window.__disc || {}; put(window.__disc, f.disc); put(custGarm, f.garm); put(custPrf, f.prf); }
   /* @garment @render */
   function qsGarment(o, v, card) { var was = pick.card; pick.card = card; try { return garmentLook(o, v); } finally { pick.card = was; } }
+/* @customer @order @screen — the quick look: a ticket or customer without leaving the screen (src/app/49-quick-look.js) */
   /* @screen @customer @render */
   function renderQuickLook() {
     if (qsDrawing) return;
@@ -7440,6 +7489,7 @@
     if (kind === 'settings') { V2.asmextras.kitFor([], [], {}).setScope(String(d.get('store')), store(), function (k2, val) { if (k2 === 'dcpos_store') ls(KEY.store, val); if (k2 === 'dcpos_allstores') ls('dcpos-v2-allstores', val === '1' ? '1' : null); });     ls(STORE_HOW, 'picked');     ls(PRINT_KEY, d.get('print') ? 'on' : null); ls(AGENT_KEY, d.get('useAgent') ? '1' : null);   var rp =!!d.get('routePhone'), wasRp = ls(ROUTE_PHONE_KEY) === '1'; ls(ROUTE_PHONE_KEY, rp ? '1' : null); toast(rp !== wasRp ? (rp ? '📌 This phone now opens straight to the route' : 'Route-phone pin removed') : 'Saved'); render(); return; }
     if (kind === 'pin') { pinCheck(String(d.get('pin') || '')); return; }
     if (kind === 'pksplit') { pkSplitTake(id, d); return; }
+/* @hub — every other button, form and scan on the page, and the start (src/app/50-clicks-and-start.js) */
     if (kind === 'prepay') {
       var po = orderById(v, id); if (!po || po.voided || po.status === 'pickedup') { toast('Not available for this order', true); return; }
       V2.prepay.creditToOrders(po.custId, [po], v.money, v.orders).forEach(function (f) { rec(f.type, f.key, f.payload); });

@@ -1,3 +1,4 @@
+/* @rack @route @storage — the driver's camera reads tags in the van (src/vanscan/01-camera.js) */
 'use strict';
 function kit(env) {
   var window = env.window || {}, document = env.document || { getElementById: function () { return null; }, createElement: function () { return {}; } }, navigator = env.navigator || {}, localStorage = env.localStorage || { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} }, setTimeout = env.setTimeout || function () { return 0; }, clearTimeout = env.clearTimeout || function () {}, setInterval = env.setInterval || function () { return 0; }, clearInterval = env.clearInterval || function () {}, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, DB = env.DB || { orders: [] }, cust = env.cust || function () { return null; }, custListLabel = env.custListLabel || function (c) { return ((c && c.last) || '') + ', ' + ((c && c.first) || ''); }, findByScan = env.findByScan || function () { return null; }, truckVan = env.truckVan || function () { return 'Van 1'; }, setRackLoc = env.setRackLoc || function (o, loc) { o.rackLoc = loc; }, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, hlcNow = function () { return 0; }, routeAltDo = env.routeAltDo || function () {}, routeRackDo = env.routeRackDo || routeRackDo, routeAltStopDo = env.routeAltStopDo || function () {}, altStopDone = env.altStopDone || function () {}, hold = env.hold || function () { return ''; };
@@ -140,6 +141,7 @@ function rkRefreshList(){ var l=document.getElementById('rklist'); if(l) l.inner
 function rkKey(){ return window.__rkAlt?'dcpos_rkalt':'dcpos_rk'; }
 /* @rack @scan @route */
 function rkAltLoadState(){ try{ var s=JSON.parse(localStorage.getItem('dcpos_rkalt')||'null'); if(s&&s.open&&s.alt&&s.alt.cid&&(Date.now()-(s.at||0)<3*3600000)) return s; }catch(e){} return null; }
+/* @rack @route @fact — the camera for alterations, its buttons, and its link to the records (src/vanscan/02-alterations.js) */
 /* @render @scan @route */
 function rkAltModalHtml(){
   return '<div id="rkalttop">'+rkAltTopHtml()+'</div>'+

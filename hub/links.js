@@ -1,3 +1,4 @@
+/* @email @card @money — payment and card links: the e-mails, and where they are kept (src/links/01-messages.js) */
 'use strict';
 function kit(env) {
   var fs = env.fs, path = env.path, crypto = env.crypto, DATADIR = env.DATADIR, process = env.process || { env: {} }, send = env.send, writeAtomic = env.writeAtomic, reqKeyOk = env.reqKeyOk, keyErr = env.keyErr, trackRateOk = env.trackRateOk,
@@ -218,6 +219,7 @@ const CARDLINK_BASE = (process.env.DCPOS_CARD_URL || SHOP.CUSTOMER_URL).replace(
         && String(pm.ref||pm.txn||'') !== String(rec.ref||'~') && (pm.customerId===rec.cid || (pm.orderId && oids[pm.orderId])); });
     } catch (e) { console.log('  ⚠ paylink: the balance guard could not run (' + ((e && e.message) || e) + ') — refusing the link rather than risk a double charge'); onFault('the pay link balance guard (every pay link is refused until it runs)', e); return true; }    
   }
+/* @card @money @fold — is a link still good, and what it may pay (src/links/02-prepay.js) */
   /* @money @card @switch — is a prepay link out of date */
   function prepayOutOfDate(rec){ try { return typeof prepayStale !== 'function' || prepayStale(rec) !== false; } catch (e) { console.log('  ⚠ paylink: the prepay guard threw (' + ((e && e.message) || e) + ') — refusing the link'); onFault('the prepay link guard (every prepay link is refused until it runs)', e); return true; } }
   /* @money @card @portal — why a pay link cannot be paid now */
@@ -386,6 +388,7 @@ function linksFor(o) {
     try { const why = prepayMoved(rec, prepayNow(rec)); if (why) console.log('  ⚠ paylink ' + rec.k + ' is out of date: ' + why + ' — nothing charged'); return !!why; }
     catch (e) { console.log('  ⚠ paylink ' + rec.k + ': the guard could not run (' + ((e && e.message) || e) + ') — refused, nothing charged'); fault('the prepay link guard (the link is refused until it runs)', e, true); return true; }
   }
+/* @money @card @hub — a paid link goes on the books, once (src/links/03-booking.js) */
   /* @money @fact */
   function badFact(facts) { const reg = require('../core/registry'); for (let i = 0; i < facts.length; i++) { const f = facts[i], d = reg.typeDef(f.type), bad = !d ? 'no such record' : (d.validate ? d.validate(f.payload || {}) : null); if (bad) return 'a ' + f.type + ' would be refused: ' + bad; } return ''; }
   /* @money @fact @hub — every fact in ONE commit of the hub's own station */
@@ -584,6 +587,7 @@ function linksFor(o) {
   function linkNames(lk, q) { const r = k ? k.links().pay.filter(function (x) { return x && x.k === String(lk || ''); })[0] : null; if (!r || !r.prepay || !q) return false;
     const by = Object.create(null); linkFolds().orders.forEach(function (x) { by[x.id] = x; }); const want = (q.shop || []).concat(q.ar || []).map(String);
     return (r.snap && r.snap.length ? r.snap : (r.orderIds || []).map(function (id) { return { id: id }; })).some(function (s) { const o0 = by[s.id]; return want.indexOf(String(s.id)) >= 0 || (!!o0 && prepayM.linkFamily(o0, by, s.kids || 0).some(function (x) { return want.indexOf(x.id) >= 0; })); }); }
+/* @card @money @customer — what the customer's page asks the hub (src/links/04-routes.js) */
   /* @card @hub */
   /* @card @money @customer @audit */
   function counterCard(q) {

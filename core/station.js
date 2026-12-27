@@ -1,3 +1,4 @@
+/* @storage @fact @sms — a tablet's own record, and its lease on ticket numbers (src/station/01-start.js) */
 'use strict';
 const hlc = require('./hlc');
 const ev = require('./event');
@@ -261,6 +262,7 @@ function makeStation(opts) {
   }
   const clockGuardMs = (opts.clockGuardMs > 0) ? opts.clockGuardMs : null;
   let hubClock = null;
+/* @sync @fact @sms — sending facts, and what the hub refused (src/station/02-send.js) */
   /* @sync @clock — the hub's time from an answer */
   function noteHubClock(ms) { if (!clockGuardMs || typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return; hubClock = { hub: ms, mono: mono() }; }
   /* @sync @clock — how far my wall clock is from the hub's now */
@@ -399,6 +401,7 @@ function makeStation(opts) {
     auditAt = (auditAt + n) % all.length; return out;
   }
 
+/* @fact @sync @audit — the rest of a tablet's record: its clock, counters and doors (src/station/03-state.js) */
   /* @clock @fact — seeds my clock from the log */
   function seedClock() { log.all().forEach(function (e) { if (e.station === id) clock.adopt(e.hlc); else clock.observe(e.hlc); }); }
   seedClock();

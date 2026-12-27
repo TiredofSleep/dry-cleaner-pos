@@ -3,4 +3,5 @@ data/
 *.enc
 *.token
 node_modules/
+*.before
 .dcpos-export

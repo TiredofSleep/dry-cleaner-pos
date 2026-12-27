@@ -1,3 +1,4 @@
+/* @hub @sync @permission — the hub's record: tablets, their keys, and saving (src/hub/01-keys-and-start.js) */
 'use strict';
 const crypto = require('crypto');
 const registry = require('../core/registry');
@@ -274,6 +275,7 @@ function makeHub(opts) {
     return !!ne;
   }
 
+/* @hub @sync @fact — taking facts in, handing them out, and what conflicts (src/hub/02-receive.js) */
   /* @hub @sync @permission — a device's facts, each judged in order */
   function receive(bundle, how) {
     const b = (bundle && typeof bundle === 'object') ? bundle : {};

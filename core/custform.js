@@ -1,3 +1,4 @@
+/* @customer @sms @press — customer form: names, phones, starch, and finding doubles (src/custform/01-basics.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, state = env.state || { params: {} }, S = env.S, window = env.window || {}, document = env.document, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, logEvent = function () {}, saveDB = function () {}, hlcNow = function () { return Date.now(); }, uid = env.uid, can = env.can || function () { return false; }, isOwner = env.isOwner || function () { return false; }, empName = env.empName || function () { return ''; }, homeStore = env.homeStore || function () { return 1; }, pickCustomer = env.pickCustomer || function () {}, go = env.go || function () {}, autoCheckLines = env.autoCheckLines || function () {}, printBagTag = env.printBagTag || function () {}, quickForm = function () {}, customerCard = env.customerCard || function () {}, addCardOnFile = env.addCardOnFile || function () {}, syncOn = env.syncOn || function () { return false; }, fetch = env.fetch || function () { return Promise.reject(new Error('no hub')); }, phoneLookup = env.phoneLookup || function () { return Promise.resolve(null); }, SYNC = env.SYNC || {}, hubKey = env.hubKey || function () { return ''; };
@@ -184,6 +185,7 @@ function ephCheck(){ ephSync(); var ph=window.__eph||[]; var msg=document.getEle
   Promise.all(jobs).then(function(){ renderEphones(); var m=document.getElementById('ephmsg'); if(!m) return;
     var land=ph.some(function(p){return p.type==='landline';}); var unk=ph.some(function(p){return p._nolook;}); var bad=ph.some(function(p){return p.type==='invalid';});
     m.textContent = (bad?'❌ Not a working number — check the digits. ':'')+(land?'☎ Landline(s) set to "no texts". ':(bad?'':'✓ Checked. ')) + (unk?'Some couldn\'t be checked (Twilio not set up on the hub yet) — left as unchecked.':''); }); }
+/* @customer @route @storage — customer form: the screen (src/custform/02-form.js) */
 /* @customer @render — edit a customer */
 function editCustomer(id, pre){ var isNew=(id==='__new'); const c=isNew?custDraft(pre||{}):cust(id); if(!c) return; const adm=(isOwner()); const biz=can('customers');
   window.__eph=normCustPhones(c).map(function(p){ return {id:p.id,number:p.number,label:p.label||'',text:p.text!==false,type:p.type||'unknown',primary:!!p.primary}; });
@@ -315,6 +317,7 @@ function custBumperSave(cid){ var c=cust(cid); if(!c){ closeModal(); return; }
 }
 /* @customer — skips the first-visit check for now */
 function custBumperSkip(cid){ window.__bumperSkip=window.__bumperSkip||{}; window.__bumperSkip[cid]=true; toast('Skipped — it\'ll ask again next time'); var _bt=window.__bumperThen; window.__bumperThen=null; if(_bt){ closeModal(); _bt(); } else customerCard(cid); }
+/* @customer @storage @fact — customer form: saving it, and its link to the records (src/custform/03-save.js) */
 /* @storage @customer — the ONE save path for BOTH new */
 function saveCustomer(id, after){
   if(id==='__new'){

@@ -1,3 +1,4 @@
+/* @assemble @press @report — batches: what is in them and what is ready (src/production/01-batches.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -152,6 +153,7 @@ function recordDayOpen(counterId, opts){ opts=opts||{}; counterId=Number(counter
   logEvent('Day total recorded — bags left OPEN', counterLabel(counterId)+' · '+today+' · '+cnt.orders+' orders · '+cnt.total+' pieces (WT'+cnt.WT+' WP'+cnt.WP+' DP'+cnt.DP+' DT'+cnt.DT+') · by '+(opts.auto?'Auto (end of day)':(empName()||'—')));
   if(!opts.auto){ try{ closeModal(); }catch(e){} toast('📋 Recorded '+cnt.total+' pieces for today — bags left OPEN'); go(state.screen||'home', state.params||{}); }
   return cnt; }
+/* @press @report @assemble — the end of a production day, and batches renamed or merged (src/production/02-closing.js) */
 /* @assemble @clock */
 function closedAtDrawerToday(cid,today){ return (DB.batches||[]).some(function(b){ var c=(b.counter!=null)?Number(b.counter):STORES.counterOf(b.storeId); return c===Number(cid) && !b.auto && !b.rush && b.status!=='merged' && b.closedAt && isoLocal(new Date(b.closedAt))===today; }); }
 /* @assemble @clock — the nightly close */
@@ -294,6 +296,7 @@ function expectedProductionHtml(){ try{
   h+='<div style="margin-top:8px;padding-top:8px;border-top:2px solid #9ccc9c;font-size:15px"><b>Combined</b> — Wet shirts <b>'+T.WT+'</b> · Wet pants <b>'+T.WP+'</b> · Dry pants <b>'+T.DP+'</b> · Dry other <b>'+T.DT+'</b></div>';
   h+='</div>';
   return h; }catch(e){ try{ errNote('expectedProductionHtml: '+(e&&e.message||e)); }catch(_e){} return ''; } }
+/* @press @screen @employee — the production screen, and its link to the records (src/production/03-screen.js) */
 /* @render @clock — the shop's close time as staff read it */
 function closeTimeLabel(){ var t=String((S().autoClose||{}).time||'21:00'); var m=/^(\d{1,2}):(\d{2})$/.exec(t); if(!m) return t; var h=Number(m[1]), ap=h>=12?'PM':'AM'; h=h%12||12; return h+':'+m[2]+' '+ap; }
 /* @render @press — the day's bags on Admin → Production */

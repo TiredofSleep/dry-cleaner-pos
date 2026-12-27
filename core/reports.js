@@ -1,3 +1,4 @@
+/* @tax @report @money — the numbers behind the reports (src/reports/01-numbers.js) */
 'use strict';
 function kit(env) {
   var S = env.S, DB = env.DB, cust = env.cust, order = env.order, state = env.state, window = env.window || {}, homeStore = env.homeStore || function () { return 1; }, empName = env.empName || function () { return ''; }, printHTMLDoc = env.printHTMLDoc || function () {};
@@ -184,6 +185,7 @@ function alterationsData(from,to){ var out=[],tot=0;
     out.push({order:o.number,cust:(custListLabel(c)),item:(notes.length?notes.join('; '):'✂ alterations — to price at detail'),date:isoLocal(new Date(o.createdAt)),status:o.status,amt:amt,flagged:!!o.alterations}); });
   out.sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); });
   return {rows:out,total:Math.round(tot*100)/100,count:out.length}; }
+/* @print @report @settings — the reports in the office (src/reports/02-screens.js) */
 /* @report @print — the alterations report as a page to print or save for the date range shown */
 function altReportPDF(){ var R=rRange(); var d=alterationsData(R.from,R.to);
   var body='<h1>'+SHOP.NAME+' — Alterations</h1><div class="sub">'+require('./usdates').usDay(R.from)+' → '+require('./usdates').usDay(R.to)+' &nbsp;·&nbsp; '+d.count+' item(s)</div>'+
@@ -293,6 +295,7 @@ var PRINT_DEFAULTS={
 function PC(doc){ var d=PRINT_DEFAULTS[doc]||{}; var cfg=(S().print&&S().print[doc])||{}; return Object.assign({},d,cfg); }
 /* @payroll @render — a punch as a date and time a person can check against their own memory */
 function fmtClockDT(ts){ try{ return new Date(ts).toLocaleString([],{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
+/* @money @drawer @report — the drawer's closing slip, deposits and history (src/reports/03-drawer.js) */
 /* @money @drawer — the float every drawer starts the day with */
 function drawerFloatTarget(){ var v=Number((S()||{}).drawerFloat)||0; return v>0?Math.round(v*100)/100:SHOP.DRAWER_FLOAT; }
 /* @money @drawer — the drawer’s store, named the short way a person says it out loud */

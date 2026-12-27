@@ -1,3 +1,4 @@
+/* @card @money @customer — the card machine on the counter: connect, lease, charge (src/cardpointe/01-machine.js) */
 'use strict';
 function kit(env) {
   var fs = env.fs, path = env.path, http = env.http, https = env.https, DATADIR = env.dataDir, send = env.send, deviceOf = env.deviceOf;
@@ -288,6 +289,7 @@ function cpBrandOf(j){
   } catch (e) {}
   return 'Card';
 }
+/* @card @money @audit — one charge once: the same request again gives the same answer (src/cardpointe/02-one-charge.js) */
 /* @card — the gateway's answer in the counter's words */
 function cpNormalize(j){
   if (!j) return { status:'error', message:'No/blank response from CardPointe' };
@@ -523,6 +525,7 @@ function heldWhere(x, pl){
   if (door === 'pickup') return dup ? 'the owner or a manager books it (' + ADM + ')' : x.settled ? 'the owner or a manager books it as a prepay on its orders (' + ADM + ')' : 'finish it from the pickup screen with the same orders (they hand back this approval and charge nothing), or the owner or a manager books it as a prepay on them (' + ADM + ')';
   return (x.settled || dup) ? 'the owner or a manager books it (' + ADM + ')' : 'finish it from the screen that ran it (the same screen and amount hand back the approval and charge nothing), or the office books it (' + ADM + ')';
 }
+/* @card @money — the card company over the internet: charge, look up, void (src/cardpointe/03-gateway.js) */
 /* @card @money — the ONE place money moves on the gateway */
 function cpAuthCapture(token, amountCents, opts){
   opts = opts || {};
@@ -734,6 +737,7 @@ const _cpRuns = new Map();
 function cpRunStart(runId, orderid, store, amount){ if (!runId) return; const now = Date.now();
   _cpRuns.forEach(function(v, k){ if (now - v.at > 3600000) _cpRuns.delete(k); });
   _cpRuns.set(String(runId).slice(0, 64), { orderid: orderid, store: store, amount: amount, at: now, result: null }); }
+/* @card @money @refund — a charge that gave no answer is looked up and settled (src/cardpointe/04-look-again.js) */
 /* @money @card — record how that run ended */
 function cpRunDone(runId, result, extra){ const r = runId ? _cpRuns.get(String(runId).slice(0, 64)) : null; if (r) { r.result = Object.assign({}, result || {}, extra || {}); r.doneAt = Date.now(); } }
 /* @card @refund — voids a charge by its reference, through the same store's merchant account it ran under */
@@ -843,6 +847,7 @@ function bookedThere1056(cur, now, oid){
   return 'Not booked here: ' + who + ' pressed "It charged" on tablet ' + bk.dev + ' ' + ago + oid + again + ', and the hub told that tablet to book it. The hub\'s books do not hold it yet. Nothing was changed here. Wait for that tablet to sync, then look again — if that tablet booked it, it then reads as already settled or already on the books here. If that tablet said the hub could not be reached or its answer was lost, press it again on that tablet. If that tablet did not book it, it can be booked here in ' + m(left) + '.';
 }
   function cptTermRecover(result, amountCents, ctx, store) { return termRecover(result, amountCents, ctx, store, env); }
+/* @card @money @hub — the addresses the tablets call for a card (src/cardpointe/05-actions.js) */
   function payAction(action, parsed, req, res) {
     const ctx = parsed.context || {};
     if ((action === 'charge' || action === 'refund')) {

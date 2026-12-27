@@ -1,3 +1,4 @@
+/* @portal @hub @customer — the customer's tracking page, and texts coming in (src/services/01-tracking.js) */
 'use strict';
 function kit(env) {
   var TW = env.TW, PUBLIC_URL = env.PUBLIC_URL, DATADIR = env.DATADIR, send = env.send, crypto = env.crypto, http = env.http, https = env.https, fs = env.fs, path = env.path, process = env.process || { env: {} }, __trackHits = env.trackHits || {}, GEO_CACHE = new Map(), GEO_LAST = 0;
@@ -292,6 +293,7 @@ function automationFor(hub, record, sendText, o) {
   /* @hub @fold — one aggregate's fold of the hub's shared facts, worked out again only when that aggregate's newest position moved */
   function aggFold(agg, ev) { if (hub.view) return hub.view(agg);
     const k = hub.aggHead ? hub.aggHead(agg) : null, m = aggMemo[agg]; if (k != null && m && m.k === k) return m.v; const v = need('aggregates/' + agg).fold(ev || readFacts(hub)); if (o.freezeFolds) deepFreezeSvc(v); aggMemo[agg] = k != null ? { k: k, v: v } : null; return v; }
+/* @sms @hub @route — reminders, follow-ups, and closing the drawer by itself (src/services/02-reminders.js) */
   /* @hub @fold — those folds once per new fact */
   let foldsMemo = null;
   /* @hub @fold — the folds the automatic work reads, worked out again only when a new fact arrived */
@@ -530,6 +532,7 @@ function automationFor(hub, record, sendText, o) {
 }
 const STOP = ['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'REVOKE', 'OPTOUT'], START = ['START', 'UNSTOP', 'YES'];
 const FORM_DAY_CAP = 50, FORM_OPEN_DAYS = 7, SMS_BODY_MAX = 16 * 1024;
+/* @hub @storage @portal — route days, the addresses for tracking, and the journal (src/services/03-routes.js) */
 /* @portal @hub */
 function formDay(t) { return new Date(t).toLocaleDateString('en-CA', { timeZone: SHOP.TIMEZONE }); }
 /* @portal @hub */

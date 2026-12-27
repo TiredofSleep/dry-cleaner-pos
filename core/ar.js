@@ -1,3 +1,4 @@
+/* @money @ar @order — accounts: who is on one, how old a debt is, and an order's totals (src/ar/01-basics.js) */
 'use strict';
 function kit(env) {
   var Date = env.Date || globalThis.Date, DB = env.DB, S = env.S, state = env.state || { params: {} }, isOwner = env.isOwner || function () { return false; }, window = env.window || {}, SYNC = env.SYNC || { apiBase: '' }, hubKey = function () { return ''; }, fetch = env.fetch, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, alert = env.alert || function () {}, confirm = env.confirm || function () { return false; }, document = env.document || { querySelector: function () { return null; } }, hlcNow = function () { return 0; }, payActive = env.payActive || function () { return { id: 'manual', vault: false, present: false }; }, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, empName = env.empName || function () { return ''; }, receiptText = env.receiptText || function () { return ''; }, go = env.go || function () {}, monthlyAutoChargeRun = env.monthlyAutoChargeRun || function () { return null; }, hasCardOnFile = env.hasCardOnFile || function () { return false; }, can = env.can || function () { return false; }, denyMsg = env.denyMsg || function () {}, printStatementPage = env.printStatementPage || function () {}, smsGreetName = env.smsGreetName || function (c) { return (c && c.first) || 'there'; }, ownerGate = env.ownerGate || function () { return false; }, requireDrawer = env.requireDrawer || function () { return false; }, drawerCheckedIn = env.drawerCheckedIn || function () { return false; }, recordAccountPayment = env.recordAccountPayment, val = env.val || function () { return ''; }, creditFree = env.creditFree || function () { return 0; }, cpBooked = env.cpBooked || function () { return false; }  , cardHeldOf = env.cardHeldOf || function () { return ''; }  , consumeCredit = env.consumeCredit || function () {}, custName = env.custName || function (c) { return ((c && c.first) || '') + ' ' + ((c && c.last) || ''); }, backBar = env.backBar || function (t) { return '<h2>' + t + '</h2>'; };
@@ -100,6 +101,7 @@ function payVoidedIds(){ var P=DB.payments||[]; var k=P.length+'|'+((P[P.length-
   window.__pvDB=DB; window.__pvKey=k; window.__pvSet=s; return s; }
 /* @money @order — what is still open on ONE order once payments and applied credit are taken off */
 function orderOpenBalance(o){ return Math.max(0, Math.round((computeTotals(o).total-(o.creditApplied||0)-orderPaidTotal(o))*100)/100); }
+/* @money @ar @collections — what a customer owes, and why a statement waits (src/ar/02-owed.js) */
 /* @money @ar — what this order alone put on the account—the exact figure a reversal may take back, never a penny more */
 function orderARnet(o){ if(!o) return 0; var c=cust(o.customerId); if(!c) return 0; c=billCust(c); return Math.round((DB.ledger||[]).filter(function(e){ return e.customerId===c.id && e.orderId===o.id; }).reduce(function(s,e){ return s+((e.type==='charge'?1:-1)*(e.amount||0)); },0)*100)/100; }
 /* @money @collections — the chase list that is still open */
@@ -272,6 +274,7 @@ function acctBilledDue(c, end){ if(!c) return 0;
   var bal=Math.max(0,Math.round((c.balance||0)*100)/100);
   var due=arOpenCharges(c).filter(function(x){ return (x.date||0)<=end; }).reduce(function(s,x){ return s+(x.amt||0); },0);
   return Math.max(0, Math.min(bal, Math.round(due*100)/100)); }
+/* @ar @money @refund — what was on a statement, what was sent, and which payment paid what (src/ar/03-statement-book.js) */
 /* @email @account — a date in the format the statement format expects */
 function stmtMDY(d){ d=new Date(d); return ('0'+(d.getMonth()+1)).slice(-2)+'/'+('0'+d.getDate()).slice(-2)+'/'+d.getFullYear(); }
 /* @render @account — a statement's day as the shop writes it, M-D-YY */
@@ -492,6 +495,7 @@ function statementHTML(c, opts){
   var openAt=(isClosed && !opts.monthly)?periodEnd:undefined, sb=stmtBilled(c, periodEnd, !!opts.monthly), openInv=sb.inv, balDue=sb.balDue, openBy={}; openInv.forEach(function(x){ if(x.orderId) openBy[x.orderId]=x.amt; });
   var agAt=(openAt!=null?openAt:Date.now()), ag=stmtAging(openInv, agAt);
   var asOf=openAt;
+/* @email @money @print — the statement as an e-mail and on paper (src/ar/04-statement-paper.js) */
   function dsc(e){ if(e.note) return e.note; var o=order(e.orderId); if(o) return o.kind==='washfold'?'Wash & Fold':o.kind==='express'?'Happy Bag':((o.pieceCount||0)>0?((o.pieceCount||0)+'-piece order'):'Cleaning'); return 'Charge'; }
   function ref(e){ var o=order(e.orderId); return o?o.number:''; }
   var rows='', sumHtml='';
@@ -685,6 +689,7 @@ function stmtInvPrintHTML(c, opts){ opts=opts||{}; var P=stmtPeriod(opts);
     cells.slice(p*per, p*per+per).forEach(function(x){ h+='<div class="sinv-cell">'+stmtInvCellHTML(x)+'</div>'; });
     h+='</div></div></div>'; }
   return h; }
+/* @email @ar @print — sending statements, one or all of them (src/ar/05-statement-send.js) */
 /* @email @account — e-mail one account its statement through the hub, with the subject naming the month and the balance */
 function sendStatementEmail(c, opts){
   opts=opts||{}; var P=stmtPeriod(opts);
@@ -862,6 +867,7 @@ function sendAllStatements(){
 }
 /* @email @account — the accounts owing money with no usable e-mail address, or marked 📮 mail-only, whose statements must be mailed */
 function noEmailOwing(){ return DB.customers.filter(function(c){ return c.isAccount && (c.balance||0)>0.005 && !stmtEmailable(c) && !stmtHeld(c) && stmtBillDue(c)>0.005; }); }    
+/* @print @money @ar — the statements screen, credit on account, and the printed text (src/ar/06-statement-screen.js) */
 /* @print — prints a statement for every owing account with no e-mail */
 function printNoEmailStatements(){ if(!can('reports')){ denyMsg(); return; } var list=noEmailOwing(); if(!list.length){ toast('No account statements need printing'); return; }
   if(!confirm('Print '+list.length+' account statement'+(list.length>1?'s':'')+' (no email on file, or marked 📮 mail) to mail?\n\n⚠ Run from the '+STORES.name(STORES.routeCounter)+' station so they land on the full-size printer.')) return;
@@ -971,6 +977,7 @@ const moneyM = require('../aggregates/money');
 const byId = function (a, b) { const x = String(a && a.id), y = String(b && b.id); return x < y ? -1 : (x > y ? 1 : 0); };
 /* @ar @account @port — the statement records */
 function v1Stmts(list) { return (list || []).map(function (s) { const x = { at: s.at, amt: (s.cents || 0) / 100, end: s.end == null ? null : s.end, label: s.label || '', orderIds: (s.orderIds || []).slice() }; if (s.via) x.via = s.via; if (s.by) x.by = s.by; return x; }); }
+/* @ar @fact @collections — connects accounts to the records, and collecting from a group (src/ar/07-kit.js) */
 /* @ar @account @fact */
 function v2Stmts(list) { return (list || []).slice(-6).map(function (s) { const x = { at: Math.round(+s.at || 0), cents: Math.round((+s.amt || 0) * 100), end: (s.end == null || s.end === Infinity) ? null : Math.round(+s.end), label: String(s.label || '').slice(0, 60), orderIds: (s.orderIds || []).map(String).filter(function (id) { return id && id.length <= 64; }).slice(0, 300) }; if (s.via === 'email' || s.via === 'print') x.via = s.via; return x; }); }
 /* @ar @refund @port — the A/R book's payment rows with each plain refund beside them */

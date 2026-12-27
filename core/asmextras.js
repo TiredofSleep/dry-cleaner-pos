@@ -1,3 +1,4 @@
+/* @assemble @order @rack — assembly: happy bags, tags seen before, a missed scan (src/asmextras/01-scan-help.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -199,6 +200,7 @@ function asmSpeak(text){ try{
   var v=S().asmVoice; if(v==='off'||v===false) return;
   if(!window.speechSynthesis) return;
   var ss=window.speechSynthesis;
+/* @assemble @bag @rack — assembly: bays, dates, the rack session, and its link to the records (src/asmextras/02-bays.js) */
   function say(){
     try{ ss.resume(); }catch(e){}
     var u=new SpeechSynthesisUtterance(text);

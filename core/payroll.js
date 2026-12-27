@@ -1,3 +1,4 @@
+/* @payroll @timeclock @money — hours, overtime, holidays and vacation (src/payroll/01-hours.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, state = env.state, can = env.can || function () { return false; }, S = env.S || function () { return {}; }, modal = env.modal || function () {}, toast = env.toast || function () {}, val = env.val || function () { return ''; }, window = env.window || { open: function () {} }, document = env.document || { createElement: function () { return { click: function () {} }; } }, logEvent = env.logEvent || function () {}, hlcNow = function () { return 0; }, saveDB = env.saveDB || function () {}, denyMsg = env.denyMsg || function () {}, empName = env.empName || function () { return ''; }, go = env.go || function () {};
@@ -155,6 +156,7 @@ function timeAckSentence(a){
   if(a.kind==='delete' && a.inWas) return 'Your shift on <b>'+fD(a.inWas)+'</b> at <b>'+fT(a.inWas)+' – '+(a.outWas?fT(a.outWas):'(open)')+'</b> has been <b>voided</b> (it stays on record, but it will not be paid).';
   return esc(a.was||'')+(a.now?'  ⇒  '+esc(a.now):'');
 }
+/* @payroll @timeclock @money — pay rates, the printed payroll, and long shifts (src/payroll/02-pay.js) */
 /* @render — the Cancel footer, the twin of rowClose */
 function rowCancel(label){ return '<div class="row end"><button class="back" onclick="closeModal()">'+(label||'Cancel')+'</button></div>'; }
 /* @storage @payroll — the pay run for a period as a spreadsheet file */

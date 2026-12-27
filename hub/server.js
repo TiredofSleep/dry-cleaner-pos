@@ -1,3 +1,4 @@
+/* @hub @sync @startup — limits, the files a tablet loads, and the first part of starting the hub (src/server/01-start.js) */
 'use strict';
 const SHOP = require('../core/shop');
 const GUIDE = require('../core/ownerguide');
@@ -227,6 +228,7 @@ function startHubServer(opts) {
   /* @sync @startup @admin */
   function buildOf(to, x) { if (to && x && x.scope != null) to.scope = x.scope;
     if (!to || !x || x.appRev === undefined) return; to.appRev = x.appRev; to.pageAt = x.pageAt; to.lastSeen = x.lastSeen; to.oldBuild = x.oldBuild; to.oldBuildWhy = x.oldBuildWhy; to.updatingSince = x.updatingSince; to.persist = x.persist; }
+/* @hub @permission @sms — who may call the hub, and sending a text (src/server/02-doors-and-texts.js) */
   /* @hub @permission — the operator key, compared in constant time */
   function adminOk(req) {
     if (!adminKey) return false;
@@ -438,6 +440,7 @@ function startHubServer(opts) {
     return null;
   }
   const optoutMemo = { head: -1, oo: null };
+/* @sms @rack @fact — people who said stop, texts that wait for opening hours, and broadcasts (src/server/03-texts-held.js) */
   /* @sms @fold — the STOP list, folded again only when the INBOX moved */
   function optoutNow() { if (hub.view) return hub.view('inbox').optout; const k = hub.aggHead ? hub.aggHead('inbox') : hub.head; if (optoutMemo.head !== k) { optoutMemo.oo = require('../aggregates/inbox').fold(require('./services').readFacts(hub)).optout; optoutMemo.head = k; } return optoutMemo.oo; }
   /* @sms @customer @owner */
@@ -623,6 +626,7 @@ function startHubServer(opts) {
   try { const vaultWhy = typeof vault.check === 'function' ? vault.check() : null; if (vaultWhy) stepFailed('the card vault (card-vault.json)', new Error(vaultWhy), true, '💳 The hub cannot use its card vault (card-vault.json): ' + vaultWhy + '. No saved card can be charged and no new card is saved until it is fixed — the file is NOT written over, so every saved card is still in it. Fix on the server: chown -R -h dcpos:dcpos /opt/dcpos/data, then systemctl restart dcpos-hub (or restore the file from the backups: SETUP.md). The steps are below.'); } catch (e) {   }
   const cardsM = require('../aggregates/cards');
   const cardsMemo = { head: -1, cf: null };
+/* @card @hub @money — what a card did and whether it is on the books (src/server/04-card-watch.js) */
   /* @card — the saved cards' public faces as the hub holds them now */
   function cardsFold() { if (hub.view) return hub.view('cards'); if (cardsMemo.head !== hub.head) { cardsMemo.cf = cardsM.fold(require('./services').readFacts(hub)); cardsMemo.head = hub.head; } return cardsMemo.cf; }
   let cards = null;
@@ -773,6 +777,7 @@ function startHubServer(opts) {
   const moneyMemo = { head: -1, mf: null };
   /* @money @hub — the hub's money as its facts fold now */
   function moneyNow() { if (hub.view) return hub.view('money'); if (moneyMemo.head !== hub.head) { moneyMemo.mf = require('../aggregates/money').fold(hub.facts());     moneyMemo.head = hub.head; } return moneyMemo.mf; }
+/* @card @money @refund — payments: refusals, the log of card work, and the routes to the card machine (src/server/05-card-doors.js) */
   /* @card @money @refund */
   function cardRefRefusal(action, j) {
     const ref = String(j.ref || '').trim(); if (!ref) return null;
@@ -945,6 +950,7 @@ function startHubServer(opts) {
   const SHELF_DIR = path.join(path.dirname(PHOTO_DIR), 'shelf'), shelfA = require('../aggregates/shelf');
   const uploads = require('./uploadcap').capsFor({ disk: function () { return (opts.diskNow || diskNow)(); }, now: opts.now, tell: tellOnce, limits: opts.uploadLimits });
   let boardSwept = 0; const BOARD_SWEEP_MS = opts.boardSweepMs != null ? Number(opts.boardSweepMs) : 10 * 60 * 1000;
+/* @storage @backup @hub — timed cleaning, the money check, backups, and the anchor of the record (src/server/06-sweeps.js) */
   /* @storage @admin — the board's files the hub no longer needs, deleted */
   function boardSweep(force) {
     const now = Date.now(); if (!force && now - boardSwept < BOARD_SWEEP_MS) return null; boardSwept = now;
@@ -1118,6 +1124,7 @@ function startHubServer(opts) {
   const qbo = require('./qbo').qbFor({ env: opts.env || process.env, dataDir: path.dirname(PHOTO_DIR), events: function () { return hub.facts();   }, send: send, http: opts.fundHttp, https: opts.fundHttps, logged: doorLog  , alert: function (a) { hubNotify(a); }   });
   const fundTimer = mail.on && !opts.noTimer ? every(timed('settlementAlarm', function () { funding.fundAlarmTick(); }), TIMERS.settlementAlarm.every, TIMER_TURNS.alarms) : null;
   const dupTimer = mail.on && !opts.noTimer ? every(timed('dupChargeAlarm', function () { dupAlarm.dupAlarmTick(); return dupAlarm.dupAlarmCatchUp(); }), TIMERS.dupChargeAlarm.every, TIMER_TURNS.alarms) : null;
+/* @hub @watchdog @card — the timed jobs, their heartbeats, and the hub's health (src/server/07-jobs.js) */
   /* @card @money @watchdog */
   const alarmBoot = (fundTimer || dupTimer) ? setTimeout(function () { try { if (fundTimer) funding.fundAlarmTick(); if (dupTimer) { dupAlarm.dupAlarmTick(); dupAlarm.dupAlarmCatchUp(); } } catch (e) { stepFailed('the money checks\' first look after the start', e, true); } }, opts.alarmBootMs || 15000) : null;
   if (!opts.noTimer || opts.openWork) { work.leftOver().forEach(function (x) { tellOnce({ key: 'work-cut-off:' + x.kind + ':' + x.at, kind: 'work-cut-off', note: x.note }); }); try { letGoHeld(); } catch (e) { stepFailed('letting go of the texts that waited when texting was stopped', e, false); } }
@@ -1256,6 +1263,7 @@ function startHubServer(opts) {
   function memNow() { return require('./memwatch').readNow(); }
   /* @shadow @switch */
   function feedClosedHub() { return fs.existsSync(path.join(path.dirname(PHOTO_DIR), 'SWITCHED')) ? 'this system is the shop (the switch marker is there) — the copy from the older system is closed' : services.automation.on ? 'this system is the shop (the automatic work is on) — the copy from the older system is closed' : null; }
+/* @hub @permission @sync — who may use which address, and the first part of the list of addresses (src/server/08-routes-1.js) */
   /* @hub @permission — THE ONE AUTH CHECK */
   function authorize(r, req, res, j) {
     if (r.auth === 'none' || r.auth === 'own') return { who: null };
@@ -1369,6 +1377,7 @@ function startHubServer(opts) {
     { method: 'POST', path: '/v2/feed/alert', auth: 'device', body: true, handler: function (url, req, res, j, d) { if (d.station !== 'v1-shadow') { send(res, 403, { refused: 'only the copy from the older system posts the compare\'s alert' }); return; }
         hubNotify({ key: 'feed:' + String(j.key || 'compare').slice(0, 80), kind: 'compare', station: d.station, note: String(j.note || '').slice(0, 400) }); send(res, 200, { ok: true, open: alertList.openCount() }); return; } },
     { method: 'POST', path: '/v2/alerts', auth: 'device', body: true, handler: function (url, req, res, j, d) { const ok = j.op === 'seen' ? alertList.seen(String(j.key || ''), String(j.by || d.station).slice(0, 60)) : true; if (j.op === 'seen' && ok) { const ar = alertList.list({ limit: 500 }).filter(function (x) { return x.key === String(j.key || ''); })[0]; doorLog('Alert marked seen', ((ar && (ar.kind + (ar.note ? ' · ' + String(ar.note).slice(0, 160) : ''))) || String(j.key || '').slice(0, 80)) + ' · by ' + String(j.by || d.station).slice(0, 60), { ws: d.station }); }     send(res, 200, { ok: !!ok, open: alertList.openCount(), list: alertList.list({ limit: 50 }) }); return; } },
+/* @hub @card @money — the rest of the list of addresses the hub answers (src/server/09-routes-2.js) */
     /* @card @money @hub @admin */
     { method: 'POST', path: '/v2/card-log', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) { const r = cardKit().cardLogRead({ status: j.status, last4: j.last4, brand: j.brand, dev: j.dev, since: j.since, limit: j.limit }); send(res, 200, { ok: true, rows: noTokens(r.rows || []), exists: !!r.exists, truncated: !!r.truncated, error: r.error }); return; } },
     { method: 'POST', path: '/v2/dupscan', auth: 'device|operator', refuse: [403, { refused: 'an enrolled tablet or the operator key is required' }], body: true, handler: function (url, req, res, j) {
@@ -1547,6 +1556,7 @@ function startHubServer(opts) {
         let t = null; try { t = hub.enroll(j.station, { by: 'dev-page' }); } catch (e) { send(res, 400, { refused: String(e.message) }); return; }
         send(res, t ? 200 : 503, t ? { ok: true, station: j.station, token: t, dev: true } : { refused: 'could not save the enrolment' }); return;
     } },
+/* @hub @card @backup — finding the address, answering, and closing down (src/server/10-serve.js) */
     /* @card @storage — THE SHADOW FEED'S DOOR INTO THE VAULT */
     { method: 'POST', path: '/v2/admin/cards/vault', auth: 'operator', body: true, handler: function (url, req, res, j) {
       if (url === '/v2/admin/cards/vault' && feedClosedHub()) { send(res, 409, { refused: feedClosedHub() }); return; }

@@ -1,3 +1,4 @@
+/* @order @money @customer — an order's totals, and the small helpers (src/pickup/01-totals.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, S = env.S, state = env.state || { params: {} }, window = env.window || { __disc: {} }, document = env.document || { getElementById: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, removeEventListener: function () {} }, isOwner = env.isOwner || function () { return false; }, can = env.can || function () { return false; }, curRole = env.curRole || function () { return ''; }, toast = env.toast || function () {}, denyMsg = env.denyMsg || function () {}, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, go = env.go || function () {}, render = env.render || function () {}, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, empName = env.empName || function () { return ''; }, hlcNow = env.hlcNow || function () { return Date.now(); }, uid = env.uid || function () { return Math.random().toString(36).slice(2, 9); }, askText = env.askText || function () {}, val = env.val || function () { return ''; }, cust = env.cust, order = env.order, billCust = env.billCust, custOnAccount = env.custOnAccount, billsMonthly = env.billsMonthly, acctOnHold = env.acctOnHold, acctOldestUnpaidDays = env.acctOldestUnpaidDays, arOpenOrders = env.arOpenOrders, arDaysOverdue = env.arDaysOverdue, owedLists = env.owedLists, collectionOwedNow = env.collectionOwedNow, creditToDebts = env.creditToDebts || function () { return 0; }, requireDrawer = env.requireDrawer || function () { return false; }, recordAccountPayment = env.recordAccountPayment, payRow = env.payRow || function () {}, arStamp = function () {}, homeStore = env.homeStore || function () { return 1; }, genOrderNumber = env.genOrderNumber, printBagInvoice = env.printBagInvoice || function () {}, payActive = env.payActive || function () { return { vault: false }; }, paySurcharge = env.paySurcharge || function () { return 0; },   cardWarnHtml = env.cardWarnHtml || function () { return ''; }, chargeGuard = env.chargeGuard || function () { return false; }, chargeSavedCard = env.chargeSavedCard || function () { return Promise.resolve(null); }, payInquire = env.payInquire || function () { return Promise.resolve({ ok: false }); }, payVoidTxn = env.payVoidTxn || function () { return Promise.resolve(null); }, payRefund = env.payRefund || function () { return Promise.resolve(null); }, empByPin = env.empByPin || function () { return null; }, backBar = env.backBar || function (t) { return '<h2>' + t + '</h2>'; }, screenLabel = env.screenLabel || function (s) { return s; }, idemKey = env.idemKey || function () { return ''; }, printText = env.printText || function () {}, receiptText = env.receiptText || function () { return ''; }, customerCard = env.customerCard || function () {}, SYNC = env.SYNC, hubKey = env.hubKey || function () { return ''; }, orderHistoryLoad = env.orderHistoryLoad || function () {}, readyHold = env.readyHold || function () { return false; }, readyTextSend = env.readyTextSend || function () {}, rackManual = env.rackManual || function () {}, custMatches = env.custMatches || function () { return false; },   cardIntent = env.cardIntent || function () { return Promise.resolve({ ok: false, error: 'this screen cannot ask the hub' }); },   heldBilled = env.heldBilled || function () { return 0; },   collectionHeldCap = env.collectionHeldCap || function () { return 0; },   collectionOwedAll = env.collectionOwedAll || function (rs) { var o = {}; (rs || []).forEach(function (r) { o[r.id] = r.reason === 'card-unconfirmed' ? 0 : collectionOwedNow(r); }); return o; },   cpPaymentsOf = env.cpPaymentsOf || function () { return []; },   heldAlarm = env.heldAlarm || function () {},   settler1056 = env.settler1056 || function () { return isOwner(); }, pnpOwedRows = env.pnpOwedRows || function () { return []; }, custExtraMap = env.custExtraMap || function () { return {}; };
@@ -173,6 +174,7 @@ function custOrderHistoryHtml(cid, orders){
     if(orders.length>_ocap) h+='<div style="cursor:pointer;user-select:none;padding:6px 2px;font-weight:600;font-size:13px" onclick="custOrdShowAll(\''+cid+'\')">'+
       (_oall?'▾ show only the latest '+_ocap:'▸ show all '+orders.length+' orders')+'</div>'; } return h;
 }
+/* @order @money @rack — an order's history, its store, prepaying, and marking it ready (src/pickup/02-order-history.js) */
 /* @order @money — what has actually been PAID on this order */
 function orderPaidTotal(o){ var _v=payVoidedIds(); return (DB.payments||[]).filter(function(p){ return p.orderId===o.id && p.amount>0 && p.method!=='Card fee' && /card|cash|check/i.test(p.method) && !_v[p.id]; }).reduce(function(s,p){ return s+p.amount; },0); }
 /* @money @refund — the payments that were VOIDED */
@@ -334,6 +336,7 @@ function pickupGroups(q, statuses, screen){
 function pickupGroupBits(g){
       var bits=[]; if(g.ready) bits.push('<b style="color:#1e8449">'+g.ready+' ready</b>'); if(g.paid) bits.push('<b style="color:#1e8449">✓ '+(g.paid===g.ready?'paid':g.paid+' paid')+'</b>');     if(g.proc) bits.push('<span class="muted">'+g.proc+' in process</span>'); if(g.pnp && !(g.c && custOnAccount(g.c))) bits.push('<b style="color:#c0392b">🛍 owes '+money(g.owed)+'</b>'); return bits.join(' · ');
 }
+/* @pickup @money @receipt — the pickup screen: what is ready, held, monthly (src/pickup/03-panel.js) */
 /* @pickup — what this customer can collect right now */
 function pickupReady(cid){ return DB.orders.filter(o=>o.customerId===cid && ['Ready','Racked'].includes(o.status) && !o.laterPickup); }
 /* @pickup @money — the ready orders the counter is actually selling this visit */
@@ -489,6 +492,7 @@ function payAllFor(cid){
     return !!(o && o.customerId===cid);
   }).slice().sort(function(a,b){ return ((b.date||b.ts||0)-(a.date||a.ts||0)); });
 }
+/* @money @collections @refund — credit, reversing a payment, and closing what was owed (src/pickup/04-credit-and-reversal.js) */
 /* @money @refund — how much of a payment has been reversed, from the ledger */
 function payReversedAmt(pid){
   return Math.round((DB.ledger||[]).filter(function(l){ return l && l.reversalOf===pid; })
@@ -721,6 +725,7 @@ function collectionSettle(rec,c,o,how,payLabel,res,card){
   collectionClose(rec,'collected',(how==='Waive'?'Waived':payLabel));
   logEvent('Collection settled', (rec.orderNumber||'')+' · '+money(amt)+' · '+(how==='Waive'?'WRITTEN OFF':payLabel)+' · by '+(empName()||'—'));
   saveDB(); closeModal(); toast(how==='Waive'?'✓ Written off':'✓ Collected '+money(amt)+' · '+payLabel); if(state.screen==='messages') go('messages'); }
+/* @money @card @pickup — a card that gave no answer, pay-later customers, and the receipt (src/pickup/05-hold-and-receipt.js) */
 /* @money @collections @card */
 function collectionHeldBooked(rec,o,res,amt){ var cpo=String((res&&res.orderid)||''), had=cpo?cpPaymentsOf(cpo):[];
   var onOrder=function(p){ return !!o && (p.orderId===o.id || (p.rows||[]).some(function(w){ return w.orderId===o.id; })); }, bare=function(p){ return !p.orderId && !(p.rows||[]).some(function(w){ return !!w.orderId; }) && !p.voided && !p.refunded; };
@@ -860,6 +865,7 @@ function kitFor(v, ctx) {
   DB.orders.forEach(function (x) { const em = v.money && v.money.earmarks && v.money.earmarks[x.id]; if (em && em.cents > 0 && em.drawn >= em.cents) x.creditConsumed = true; });
   (DB.collections || []).forEach(function (r) { const c = arK.custById[r.customerId]; if (c && r.customerName == null) r.customerName = ((c.first || '') + ' ' + (c.last || '')).trim() || c.business || ''; if (c && r.phone == null) r.phone = c.phone || ''; });
   (DB.payments || []).forEach(function (p) { const m = payById[p.id]; if (!m) { if (p.amount > 0) p.ref = ''; return; } if (m.method === 'card' && m.cp && m.cp.retref) p.ref = m.cp.retref; });
+/* @card @refund @money — connects pickup to the records, and refunds (src/pickup/06-kit.js) */
   /* @card */
   if (c0.cards) (DB.customers || []).forEach(function (c) { c.cards = (c0.cards.byCust[c.id] || []).map(cardsM.v1Card); });
   const okAt1049 = c0.cardOkAt || cofM.cardOkAtOf(v.money, c0.cards || v.cards, v.customers);

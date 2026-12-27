@@ -1,3 +1,4 @@
+/* @permission @screen @customer — staying signed in, the PIN pad, and the tiles of Home (src/keys/01-session.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -261,6 +262,7 @@ document.addEventListener('keydown',function(e){ if(e.key!=='Escape') return; e.
 document.addEventListener('keydown',function(e){ if(e.key!=='F9') return; e.preventDefault(); try{ f9Reprint(); }catch(err){} });
 document.addEventListener('keydown',function(e){ if(e.key!=='F2') return; e.preventDefault(); try{ f2Search(); }catch(err){} });
 }
+/* @screen @startup @quick — back, tabs and fields by key, and signing out (src/keys/02-moves.js) */
 /* @keyboard @screen — counter hardening */
 function hardenUI(){
 (function hardenUI(){ try{

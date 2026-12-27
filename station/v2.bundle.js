@@ -655,6 +655,7 @@ module.exports = { makeLog: makeLog };
 
 });
 __def("core/station.js", function (module, exports, require) {
+/* @storage @fact @sms — a tablet's own record, and its lease on ticket numbers (src/station/01-start.js) */
 'use strict';
 const hlc = require('./hlc');
 const ev = require('./event');
@@ -918,6 +919,7 @@ function makeStation(opts) {
   }
   const clockGuardMs = (opts.clockGuardMs > 0) ? opts.clockGuardMs : null;
   let hubClock = null;
+/* @sync @fact @sms — sending facts, and what the hub refused (src/station/02-send.js) */
   /* @sync @clock — the hub's time from an answer */
   function noteHubClock(ms) { if (!clockGuardMs || typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return; hubClock = { hub: ms, mono: mono() }; }
   /* @sync @clock — how far my wall clock is from the hub's now */
@@ -1056,6 +1058,7 @@ function makeStation(opts) {
     auditAt = (auditAt + n) % all.length; return out;
   }
 
+/* @fact @sync @audit — the rest of a tablet's record: its clock, counters and doors (src/station/03-state.js) */
   /* @clock @fact — seeds my clock from the log */
   function seedClock() { log.all().forEach(function (e) { if (e.station === id) clock.adopt(e.hlc); else clock.observe(e.hlc); }); }
   seedClock();
@@ -1907,6 +1910,7 @@ module.exports = { fold: fold, shiftReader: shiftReader, detectConflicts: detect
 
 });
 __def("aggregates/money.js", function (module, exports, require) {
+/* @money @drawer @fact — cash, change, and rounding (src/money/01-cash.js) */
 'use strict';
 const registry = require('../core/registry');
 const hlc = require('../core/hlc');
@@ -2074,6 +2078,7 @@ registry.registerType('payment.voided', { aggregate: AGG, tier: 'immediate',
 registry.registerType('payment.refunded', { aggregate: AGG, tier: 'immediate',
   doc: 'Money given back after settlement. payload {paymentId, cents, reason, cp?: {retref}, reversal? (true: the owner\'s 💳 Payments & reversals), orderId? (the order it was refunded on — a prepay spread over bags gives back that bag\'s share), store? (the drawer the cash left — the older system takenStore:homeStore())}. Never more than is left on the payment.',
   validate: function (p) { if (!isStr(p.paymentId)) return 'paymentId is required'; if (!isCents(p.cents)) return 'cents must be whole cents, 1..' + MAX_CENTS; if (!isStr(p.reason, 200)) return 'a refund needs a reason'; if (p.reversal != null && p.reversal !== true) return 'reversal is true or absent'; return backBad(p); } });
+/* @money @fold @card — what a money fact must look like, and payments that look alike (src/money/02-checks.js) */
 /* @money @refund @drawer — refuses a give-back naming a store or an order that is not one */
 function backBad(p) { if (p.store != null && !isStr(String(p.store), 8)) return 'store, when given, names the store whose drawer the money left'; if (p.orderId != null && !isStr(p.orderId)) return 'orderId, when given, names the order'; return null; }
 /* @money @refund @report — a give-back as the reports list it */
@@ -2211,6 +2216,7 @@ function doubleCollect(e, p, cols, notes) {
 const BARE = ['customers', 'alias', 'byOrder', 'earmarks', 'openAt', 'arNet', 'arFirst'];
 /* @money @fold — a checkpoint's copy */
 function bare(s) { for (let i = 0; i < BARE.length; i++) { const d = s[BARE[i]]; if (d && Object.getPrototypeOf(d) !== null) Object.setPrototypeOf(d, null); } }
+/* @money @fold @credit — the drawer, credit, and which payment belongs to which order (src/money/03-drawer-and-credit.js) */
 /* @money @credit @fold — store credit's grants */
 function grants(s) { return s.creditGrants || (s.creditGrants = []); }
 /* @money @credit @fold — the suggested store credits */
@@ -2407,6 +2413,7 @@ function feeAside(s, c, payId) { c.voided = true; c.duplicateOf = payId; acct(s,
   s.notes.push({ kind: 'double-bill', eventId: c.id, of: payId, orderId: c.orderId || null, custId: c.custId, cents: c.cents, leftover: /^Owed back — /.test(String(c.note || '')) || undefined, why: (/^Owed back — (?:given as store credit|store credit suggested)/.test(String(c.note || '')) ? 'the left-over charge of ' : 'the card fee of ') + dollars(c.cents) + ' (fact ' + c.id + ') came with a card payment (fact ' + payId + ') that is the same CardPointe order counted already, so it was not added' }); }
 /* @money @customer @fold */
 function mergeRoots(s) { const out = new Set(); for (const k in s.alias) out.add(res(s, k)); return out; }
+/* @card @money @fold — adding one fact to the books (src/money/04-fold.js) */
 /* @money @card @drawer @credit @refund @fold — one fact into the money */
 function stepOne(s, e, p) {
     const charges = s.charges, payments = s.payments, byCardOrder = s.byCardOrder, byCardBase = s.byCardBase, customers = s.customers, notes = s.notes, adjustments = s.adjustments, creditUses = s.creditUses, returns = s.returns;
@@ -2599,6 +2606,7 @@ function moneyView(s) {
     creditProposals: proposals(s).map(function (x) { const o = Object.assign({}, x, { custId: res(s, x.custId) }); if (x.status === 'open' && x.cpOrder && copyOf1056(s, x)) o.copy = true; return o; }) };
 }
 const INC = {
+/* @money @fold @card — what the books show, and the ledger (src/money/05-view.js) */
   /* @money @fold — nothing charged, paid, held or counted yet */
   init: function () {
     return { charges: new Map(), payments: new Map(), byCardOrder: new Map(), byCardBase: new Map(), customers: Object.create(null), notes: [], adjustments: [], creditUses: [], creditGrants: [], returns: [],
@@ -2742,6 +2750,7 @@ module.exports = { cashRound: cashRound, cashLaw: cashLaw, cashRule: cashRule  ,
 
 });
 __def("aggregates/orders.js", function (module, exports, require) {
+/* @fact @order @detail — what an order fact must look like (src/orders/01-checks.js) */
 'use strict';
 const registry = require('../core/registry');
 const hlc = require('../core/hlc');
@@ -2904,6 +2913,7 @@ registry.registerType('order.bagged', { creates: ['bag.orderId', 'bag.number'], 
 registry.registerType('order.happyBagReminded', { aggregate: AGG, tier: 'immediate', doc: 'The put-the-Happy-Bag-back popup was shown for this bag. payload {orderId (the bag), happenedAt?}.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); return happenedErr(p); } });
 const WORD_MAX = { desc: 200, brand: 80, color: 80, pattern: 80, note: 300 };
+/* @order @fold @garment — words, corrections and bags on an order (src/orders/02-steps.js) */
 /* @order @garment @fact */
 function wordsErr(ws) { if (!Array.isArray(ws) || !ws.length || ws.length > 500) return 'words lists the pieces whose words change';
   for (let i = 0; i < ws.length; i++) { const w = ws[i]; if (!w || typeof w !== 'object' || !isStr(w.lineId, 40)) return 'words: each names its piece (lineId)'; const ks = Object.keys(w).filter(function (k) { return k !== 'lineId'; }); if (!ks.length) return 'words: each says what changes';
@@ -2983,6 +2993,7 @@ registry.registerType('order.voidNoted', { aggregate: AGG, tier: 'immediate', do
 registry.registerType('order.timesNoted', { aggregate: AGG, tier: 'immediate', doc: 'the older system\'s record of when: payload {orderId, pickedAt? (ms or null: the older system kept none), deliveredAt? (ms or null), readyAt? (ms or null)}. Changes no status.',
   validate: function (p) { if (needOrder(p)) return needOrder(p); const ks = ['pickedAt', 'deliveredAt', 'readyAt'].filter(function (k) { return k in p; }); if (!ks.length) return 'name a time';
     for (let i = 0; i < ks.length; i++) { const v = p[ks[i]]; if (v !== null && !(Number.isInteger(v) && v > 0)) return ks[i] + ' is a time (ms) or null'; } return null; } });
+/* @order @fold @owner — adding one fact to the orders (src/orders/03-fold.js) */
 /* @order @owner @fact — who asked or decided an owner request */
 function byErr(p) { return (isStr(p.by, 80) && (p.byId == null || isStr(p.byId, 64))) ? null : 'by names the person'; }
 registry.registerType('order.discountRequested', { aggregate: AGG, tier: 'immediate',
@@ -3132,6 +3143,7 @@ const INC = {
       o.voidedAt = p.at; o.voidValue = p.value; o.voidReason = p.reason; o.voidNoted = true; return;
     }
     if (e.type === 'order.timesNoted') { ['pickedAt', 'deliveredAt', 'readyAt'].forEach(function (k) { if (k in p) o[k] = p[k]; }); o.timesNoted = true; return; }
+/* @fold @assemble @order — what an order shows, and assembly bays (src/orders/04-view.js) */
     if (e.type === 'order.happyBagReminded') { if (!o.happyBagReminded) o.happyBagReminded = happened(p, e); return; }
     if (e.type === 'order.archived') { archiveStep(s, o, p, e); return; }
     if (e.type === 'order.unarchived') { if (o.archived) unarchive(s, o, happened(p, e), p.reason, (Number.isInteger(p.hold) && p.hold > 0) ? p.hold : happened(p, e)); return; }
@@ -6933,6 +6945,7 @@ module.exports = { fold: fold, AGG: AGG, STATUSES: STATUSES };
 
 });
 __def("core/route.js", function (module, exports, require) {
+/* @route @order @money — who is on the route, which day, and the printed list (src/route/01-lists.js) */
 'use strict';
 /* @route @stop @port */
 function kit(env) {
@@ -7153,6 +7166,7 @@ function routeStopRows(rt){
   });
   return h;
 }
+/* @route @customer @money — the order of the stops, adding, skipping and removing (src/route/02-stops.js) */
 /* @route @stop — an address read as the route app's rdSameStop reads it */
 function stopAddrKey(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
 /* @route @stop — the house number in an address */
@@ -7411,6 +7425,7 @@ module.exports = { fold: fold, AGG: AGG };
 
 });
 __def("core/routedoor.js", function (module, exports, require) {
+/* @money @card @pickup — the driver at the door: who owes what, and a card on file (src/routedoor/01-door-money.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -7539,6 +7554,7 @@ function collectionAdd(o,c,amount,method,reason,detail){ try{
 }catch(e){} }
 /* @money @collections — close a chase record once the money is in—the one place that decides a debt is finished */
 function collectionClose(rec,status,how,ts){ if(!rec) return; var now=ts||Date.now(); rec.status=status; rec.clearedBy=empName()||'—'; rec.clearedAt=now; rec.clearedHow=how; rec._t=now; }
+/* @route @money @collections — at the door: a declined card, cash and check, finishing the stop, the next Wednesday (src/routedoor/02-door-pay.js) */
 /* @render — the bold rule-off total row, shared so every screen's total looks the same */
 function spotTotalRow(cells){
   return '<tr style="border-top:2px solid #333;font-weight:800;background:#f4f6f8">'+
@@ -7778,6 +7794,7 @@ function routeBag(cid, opts){ var c=cust(cid); if(!c) return; opts=opts||{}; try
   saveDB(); toast('🛍 Happy bag created · '+num+(_note?' · 🔔 reminder on it':'')+' — stop closed'); go('driver'); }
 /* @customer — is this record a place of business—an identity question, deliberately not a billing flag */
 function custIsBiz(c){ return !!(c && (c.isBusiness || String(c.business||'').trim())); }
+/* @route @order @customer — the list of stops, the driver's walk through them, and pausing (src/routedoor/03-stops.js) */
 /* @route @stop — everyone behind one door, by the same definition the board and the wizard both use */
 function stopMembers(sc){ if(!sc) return [];
   var key=stopKeyOf(sc);
@@ -8007,6 +8024,7 @@ function wizStepTo(step){ var w=wizGet(); if(!w) return; w.step=step; w.moved=tr
 /* @route @wizard — one-tap ± on the driver's count */
 function wizBump(field,by){ var w=wizGet(); if(!w) return; var me=wizMe(); if(!me) return;
   me[field]=Math.max(0,(+me[field]||0)+by); me.touched=true; w.moved=true; wizSave(); try{ render(); }catch(e){} }
+/* @route @order @rack — the driver's walk: counting bags, confirming, skipping, and stops of the day (src/routedoor/04-walk.js) */
 /* @route @wizard — leave a stop without finishing it */
 function wizAbandon(){ var w=wizGet();
   if(w){ var _parked=wizPark(w);
@@ -8281,6 +8299,7 @@ function shopDay(t){ try{ return new Date(t).toLocaleDateString('en-US',{timeZon
 function shopDayText(t){ try{ return fmtDate(new Date(t).toLocaleDateString('en-CA',{timeZone:SHOP.TIMEZONE})); }catch(e){ return shopDay(t); } }
 /* @order @rack — is this order at the alterations vendor right now? */
 function isOutToAlter(o){ return !!o && o.rackLoc==='🧵 Out to Alterations'; }
+/* @route @money @card — alterations picked up and handed over, and stops the office pushed (src/routedoor/05-alterations.js) */
 /* @route @scan — an ALTERATIONS QR read by the route scanner */
 function routeAltDo(code){ var f=findByScan(code), o=f&&f.order; if(!o){ rkFlash('Not found: '+code,false); return; }
   if(o.status==='PickedUp'||o.status==='Void'){ rkFlash(o.number+' is '+(o.status==='Void'?'void':'already picked up')+'. Not sent to alterations.',false); return; }
@@ -8462,6 +8481,7 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
   const o0 = new Set(os.map(function (o) { return o.id; })), log0 = new Set(DB.routeLog), dc0 = Object.create(null); os.forEach(function (o) { dc0[o.id] = o.driverCount ? JSON.stringify(o.driverCount) : ''; });
   const st0 = Object.create(null), sn0 = Object.create(null), rl0 = Object.create(null), ota0 = Object.create(null); os.forEach(function (o) { st0[o.id] = o.status; sn0[o.id] = o.stopNote || ''; rl0[o.id] = o.rackLoc || ''; ota0[o.id] = (o.outToAlter && o.outToAlter.at) || 0; });
   let mismatch = null;
+/* @card — connects the door to the records, part 1 of 3 (src/routedoor/06-kit-1.js) */
   let doorCid = null;
   const credUsed = Object.create(null), credDone = Object.create(null), cr0 = Object.create(null), colIds = new Set(); cs.forEach(function (c) { cr0[c.id] = Math.round((+c.credit || 0) * 100); });
   const doorCredit = function (c, ords) { if (!c) return 0; const list = (ords || []).filter(function (o) { return o && !credDone[o.id]; }).map(function (o) { credDone[o.id] = 1; return v2o[o.id]; }).filter(Boolean); if (!list.length) return 0;
@@ -8589,6 +8609,7 @@ function kitFor(book, orders, customers, money, routeLog, ui) {
     genOrderNumber: function (sid) { return u.genOrderNumber ? u.genOrderNumber(sid, DB.orders) : ''; },     custIsRoute: rk.custIsRoute, routePromise: function (sid) { return qk().routePromise(sid); },
     promiseDefault: function (sid) { return qk().promiseDefault(sid); }, promiseClosedName: function (iso, sid) { return qk().promiseClosedName(iso, sid); }, promiseOpenISO: function (iso, sid) { return qk().promiseOpenISO(iso, sid); }, isClosedDay: function (d) { return qk().isClosedDay(d); } });
   const rc = k.routeCheckout;
+/* @money @card @route — connects the door to the records, part 2 of 3: card and cash at the door, and what is left over (src/routedoor/07-kit-2.js) */
   /* @card — the card at the door */
   /* @route @money @card @switch */
   k.routeCheckout = function (cid, method) {
@@ -8742,6 +8763,7 @@ function credit1053(v, cid, cents, cp, store, note, what, gone, by, at, sug) {
 }
 /* @money */
 function part1053(x) { if (x && typeof x === 'object') { const c = Number(x.cents); return { id: String(x.id || x.orderId || ''), cents: Number.isInteger(c) && c >= 0 ? c : null }; } return { id: String(x || ''), cents: null }; }
+/* @money @card @owner — connects the door to the records, part 3 of 3: a sale is booked once (src/routedoor/08-kit-3.js) */
 /* @money @card */
 function feeOf1053(cf, cents) { if (!cf || !cf.enabled) return 0; for (let f = 0; f <= Math.ceil(cents * 0.031) + 1; f++) if (prepayM.cardFeeCents(cf, cents - f) === f) return f; return 0; }
 /* @card @money @owner @admin @credit */
@@ -8934,6 +8956,7 @@ module.exports = { fold: fold, AGG: AGG };
 
 });
 __def("core/reports.js", function (module, exports, require) {
+/* @tax @report @money — the numbers behind the reports (src/reports/01-numbers.js) */
 'use strict';
 function kit(env) {
   var S = env.S, DB = env.DB, cust = env.cust, order = env.order, state = env.state, window = env.window || {}, homeStore = env.homeStore || function () { return 1; }, empName = env.empName || function () { return ''; }, printHTMLDoc = env.printHTMLDoc || function () {};
@@ -9120,6 +9143,7 @@ function alterationsData(from,to){ var out=[],tot=0;
     out.push({order:o.number,cust:(custListLabel(c)),item:(notes.length?notes.join('; '):'✂ alterations — to price at detail'),date:isoLocal(new Date(o.createdAt)),status:o.status,amt:amt,flagged:!!o.alterations}); });
   out.sort(function(a,b){ return (a.date||'').localeCompare(b.date||''); });
   return {rows:out,total:Math.round(tot*100)/100,count:out.length}; }
+/* @print @report @settings — the reports in the office (src/reports/02-screens.js) */
 /* @report @print — the alterations report as a page to print or save for the date range shown */
 function altReportPDF(){ var R=rRange(); var d=alterationsData(R.from,R.to);
   var body='<h1>'+SHOP.NAME+' — Alterations</h1><div class="sub">'+require('./usdates').usDay(R.from)+' → '+require('./usdates').usDay(R.to)+' &nbsp;·&nbsp; '+d.count+' item(s)</div>'+
@@ -9229,6 +9253,7 @@ var PRINT_DEFAULTS={
 function PC(doc){ var d=PRINT_DEFAULTS[doc]||{}; var cfg=(S().print&&S().print[doc])||{}; return Object.assign({},d,cfg); }
 /* @payroll @render — a punch as a date and time a person can check against their own memory */
 function fmtClockDT(ts){ try{ return new Date(ts).toLocaleString([],{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } }
+/* @money @drawer @report — the drawer's closing slip, deposits and history (src/reports/03-drawer.js) */
 /* @money @drawer — the float every drawer starts the day with */
 function drawerFloatTarget(){ var v=Number((S()||{}).drawerFloat)||0; return v>0?Math.round(v*100)/100:SHOP.DRAWER_FLOAT; }
 /* @money @drawer — the drawer’s store, named the short way a person says it out loud */
@@ -9975,6 +10000,7 @@ module.exports = { fold: fold, AGG: AGG, KEYS: KEYS, STATUS: STATUS };
 
 });
 __def("core/ar.js", function (module, exports, require) {
+/* @money @ar @order — accounts: who is on one, how old a debt is, and an order's totals (src/ar/01-basics.js) */
 'use strict';
 function kit(env) {
   var Date = env.Date || globalThis.Date, DB = env.DB, S = env.S, state = env.state || { params: {} }, isOwner = env.isOwner || function () { return false; }, window = env.window || {}, SYNC = env.SYNC || { apiBase: '' }, hubKey = function () { return ''; }, fetch = env.fetch, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, alert = env.alert || function () {}, confirm = env.confirm || function () { return false; }, document = env.document || { querySelector: function () { return null; } }, hlcNow = function () { return 0; }, payActive = env.payActive || function () { return { id: 'manual', vault: false, present: false }; }, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, empName = env.empName || function () { return ''; }, receiptText = env.receiptText || function () { return ''; }, go = env.go || function () {}, monthlyAutoChargeRun = env.monthlyAutoChargeRun || function () { return null; }, hasCardOnFile = env.hasCardOnFile || function () { return false; }, can = env.can || function () { return false; }, denyMsg = env.denyMsg || function () {}, printStatementPage = env.printStatementPage || function () {}, smsGreetName = env.smsGreetName || function (c) { return (c && c.first) || 'there'; }, ownerGate = env.ownerGate || function () { return false; }, requireDrawer = env.requireDrawer || function () { return false; }, drawerCheckedIn = env.drawerCheckedIn || function () { return false; }, recordAccountPayment = env.recordAccountPayment, val = env.val || function () { return ''; }, creditFree = env.creditFree || function () { return 0; }, cpBooked = env.cpBooked || function () { return false; }  , cardHeldOf = env.cardHeldOf || function () { return ''; }  , consumeCredit = env.consumeCredit || function () {}, custName = env.custName || function (c) { return ((c && c.first) || '') + ' ' + ((c && c.last) || ''); }, backBar = env.backBar || function (t) { return '<h2>' + t + '</h2>'; };
@@ -10077,6 +10103,7 @@ function payVoidedIds(){ var P=DB.payments||[]; var k=P.length+'|'+((P[P.length-
   window.__pvDB=DB; window.__pvKey=k; window.__pvSet=s; return s; }
 /* @money @order — what is still open on ONE order once payments and applied credit are taken off */
 function orderOpenBalance(o){ return Math.max(0, Math.round((computeTotals(o).total-(o.creditApplied||0)-orderPaidTotal(o))*100)/100); }
+/* @money @ar @collections — what a customer owes, and why a statement waits (src/ar/02-owed.js) */
 /* @money @ar — what this order alone put on the account—the exact figure a reversal may take back, never a penny more */
 function orderARnet(o){ if(!o) return 0; var c=cust(o.customerId); if(!c) return 0; c=billCust(c); return Math.round((DB.ledger||[]).filter(function(e){ return e.customerId===c.id && e.orderId===o.id; }).reduce(function(s,e){ return s+((e.type==='charge'?1:-1)*(e.amount||0)); },0)*100)/100; }
 /* @money @collections — the chase list that is still open */
@@ -10249,6 +10276,7 @@ function acctBilledDue(c, end){ if(!c) return 0;
   var bal=Math.max(0,Math.round((c.balance||0)*100)/100);
   var due=arOpenCharges(c).filter(function(x){ return (x.date||0)<=end; }).reduce(function(s,x){ return s+(x.amt||0); },0);
   return Math.max(0, Math.min(bal, Math.round(due*100)/100)); }
+/* @ar @money @refund — what was on a statement, what was sent, and which payment paid what (src/ar/03-statement-book.js) */
 /* @email @account — a date in the format the statement format expects */
 function stmtMDY(d){ d=new Date(d); return ('0'+(d.getMonth()+1)).slice(-2)+'/'+('0'+d.getDate()).slice(-2)+'/'+d.getFullYear(); }
 /* @render @account — a statement's day as the shop writes it, M-D-YY */
@@ -10469,6 +10497,7 @@ function statementHTML(c, opts){
   var openAt=(isClosed && !opts.monthly)?periodEnd:undefined, sb=stmtBilled(c, periodEnd, !!opts.monthly), openInv=sb.inv, balDue=sb.balDue, openBy={}; openInv.forEach(function(x){ if(x.orderId) openBy[x.orderId]=x.amt; });
   var agAt=(openAt!=null?openAt:Date.now()), ag=stmtAging(openInv, agAt);
   var asOf=openAt;
+/* @email @money @print — the statement as an e-mail and on paper (src/ar/04-statement-paper.js) */
   function dsc(e){ if(e.note) return e.note; var o=order(e.orderId); if(o) return o.kind==='washfold'?'Wash & Fold':o.kind==='express'?'Happy Bag':((o.pieceCount||0)>0?((o.pieceCount||0)+'-piece order'):'Cleaning'); return 'Charge'; }
   function ref(e){ var o=order(e.orderId); return o?o.number:''; }
   var rows='', sumHtml='';
@@ -10662,6 +10691,7 @@ function stmtInvPrintHTML(c, opts){ opts=opts||{}; var P=stmtPeriod(opts);
     cells.slice(p*per, p*per+per).forEach(function(x){ h+='<div class="sinv-cell">'+stmtInvCellHTML(x)+'</div>'; });
     h+='</div></div></div>'; }
   return h; }
+/* @email @ar @print — sending statements, one or all of them (src/ar/05-statement-send.js) */
 /* @email @account — e-mail one account its statement through the hub, with the subject naming the month and the balance */
 function sendStatementEmail(c, opts){
   opts=opts||{}; var P=stmtPeriod(opts);
@@ -10839,6 +10869,7 @@ function sendAllStatements(){
 }
 /* @email @account — the accounts owing money with no usable e-mail address, or marked 📮 mail-only, whose statements must be mailed */
 function noEmailOwing(){ return DB.customers.filter(function(c){ return c.isAccount && (c.balance||0)>0.005 && !stmtEmailable(c) && !stmtHeld(c) && stmtBillDue(c)>0.005; }); }    
+/* @print @money @ar — the statements screen, credit on account, and the printed text (src/ar/06-statement-screen.js) */
 /* @print — prints a statement for every owing account with no e-mail */
 function printNoEmailStatements(){ if(!can('reports')){ denyMsg(); return; } var list=noEmailOwing(); if(!list.length){ toast('No account statements need printing'); return; }
   if(!confirm('Print '+list.length+' account statement'+(list.length>1?'s':'')+' (no email on file, or marked 📮 mail) to mail?\n\n⚠ Run from the '+STORES.name(STORES.routeCounter)+' station so they land on the full-size printer.')) return;
@@ -10948,6 +10979,7 @@ const moneyM = require('../aggregates/money');
 const byId = function (a, b) { const x = String(a && a.id), y = String(b && b.id); return x < y ? -1 : (x > y ? 1 : 0); };
 /* @ar @account @port — the statement records */
 function v1Stmts(list) { return (list || []).map(function (s) { const x = { at: s.at, amt: (s.cents || 0) / 100, end: s.end == null ? null : s.end, label: s.label || '', orderIds: (s.orderIds || []).slice() }; if (s.via) x.via = s.via; if (s.by) x.by = s.by; return x; }); }
+/* @ar @fact @collections — connects accounts to the records, and collecting from a group (src/ar/07-kit.js) */
 /* @ar @account @fact */
 function v2Stmts(list) { return (list || []).slice(-6).map(function (s) { const x = { at: Math.round(+s.at || 0), cents: Math.round((+s.amt || 0) * 100), end: (s.end == null || s.end === Infinity) ? null : Math.round(+s.end), label: String(s.label || '').slice(0, 60), orderIds: (s.orderIds || []).map(String).filter(function (id) { return id && id.length <= 64; }).slice(0, 300) }; if (s.via === 'email' || s.via === 'print') x.via = s.via; return x; }); }
 /* @ar @refund @port — the A/R book's payment rows with each plain refund beside them */
@@ -11705,6 +11737,7 @@ module.exports = { kit: kit, kitFor: kitFor, custByPhone10: custByPhone10, route
 
 });
 __def("core/custform.js", function (module, exports, require) {
+/* @customer @sms @press — customer form: names, phones, starch, and finding doubles (src/custform/01-basics.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, state = env.state || { params: {} }, S = env.S, window = env.window || {}, document = env.document, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, logEvent = function () {}, saveDB = function () {}, hlcNow = function () { return Date.now(); }, uid = env.uid, can = env.can || function () { return false; }, isOwner = env.isOwner || function () { return false; }, empName = env.empName || function () { return ''; }, homeStore = env.homeStore || function () { return 1; }, pickCustomer = env.pickCustomer || function () {}, go = env.go || function () {}, autoCheckLines = env.autoCheckLines || function () {}, printBagTag = env.printBagTag || function () {}, quickForm = function () {}, customerCard = env.customerCard || function () {}, addCardOnFile = env.addCardOnFile || function () {}, syncOn = env.syncOn || function () { return false; }, fetch = env.fetch || function () { return Promise.reject(new Error('no hub')); }, phoneLookup = env.phoneLookup || function () { return Promise.resolve(null); }, SYNC = env.SYNC || {}, hubKey = env.hubKey || function () { return ''; };
@@ -11891,6 +11924,7 @@ function ephCheck(){ ephSync(); var ph=window.__eph||[]; var msg=document.getEle
   Promise.all(jobs).then(function(){ renderEphones(); var m=document.getElementById('ephmsg'); if(!m) return;
     var land=ph.some(function(p){return p.type==='landline';}); var unk=ph.some(function(p){return p._nolook;}); var bad=ph.some(function(p){return p.type==='invalid';});
     m.textContent = (bad?'❌ Not a working number — check the digits. ':'')+(land?'☎ Landline(s) set to "no texts". ':(bad?'':'✓ Checked. ')) + (unk?'Some couldn\'t be checked (Twilio not set up on the hub yet) — left as unchecked.':''); }); }
+/* @customer @route @storage — customer form: the screen (src/custform/02-form.js) */
 /* @customer @render — edit a customer */
 function editCustomer(id, pre){ var isNew=(id==='__new'); const c=isNew?custDraft(pre||{}):cust(id); if(!c) return; const adm=(isOwner()); const biz=can('customers');
   window.__eph=normCustPhones(c).map(function(p){ return {id:p.id,number:p.number,label:p.label||'',text:p.text!==false,type:p.type||'unknown',primary:!!p.primary}; });
@@ -12022,6 +12056,7 @@ function custBumperSave(cid){ var c=cust(cid); if(!c){ closeModal(); return; }
 }
 /* @customer — skips the first-visit check for now */
 function custBumperSkip(cid){ window.__bumperSkip=window.__bumperSkip||{}; window.__bumperSkip[cid]=true; toast('Skipped — it\'ll ask again next time'); var _bt=window.__bumperThen; window.__bumperThen=null; if(_bt){ closeModal(); _bt(); } else customerCard(cid); }
+/* @customer @storage @fact — customer form: saving it, and its link to the records (src/custform/03-save.js) */
 /* @storage @customer — the ONE save path for BOTH new */
 function saveCustomer(id, after){
   if(id==='__new'){
@@ -12169,6 +12204,7 @@ module.exports = { kit: kit, kitFor: kitFor, v1FormCust: v1FormCust, v2Fields: v
 
 });
 __def("core/payroll.js", function (module, exports, require) {
+/* @payroll @timeclock @money — hours, overtime, holidays and vacation (src/payroll/01-hours.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, state = env.state, can = env.can || function () { return false; }, S = env.S || function () { return {}; }, modal = env.modal || function () {}, toast = env.toast || function () {}, val = env.val || function () { return ''; }, window = env.window || { open: function () {} }, document = env.document || { createElement: function () { return { click: function () {} }; } }, logEvent = env.logEvent || function () {}, hlcNow = function () { return 0; }, saveDB = env.saveDB || function () {}, denyMsg = env.denyMsg || function () {}, empName = env.empName || function () { return ''; }, go = env.go || function () {};
@@ -12326,6 +12362,7 @@ function timeAckSentence(a){
   if(a.kind==='delete' && a.inWas) return 'Your shift on <b>'+fD(a.inWas)+'</b> at <b>'+fT(a.inWas)+' – '+(a.outWas?fT(a.outWas):'(open)')+'</b> has been <b>voided</b> (it stays on record, but it will not be paid).';
   return esc(a.was||'')+(a.now?'  ⇒  '+esc(a.now):'');
 }
+/* @payroll @timeclock @money — pay rates, the printed payroll, and long shifts (src/payroll/02-pay.js) */
 /* @render — the Cancel footer, the twin of rowClose */
 function rowCancel(label){ return '<div class="row end"><button class="back" onclick="closeModal()">'+(label||'Cancel')+'</button></div>'; }
 /* @storage @payroll — the pay run for a period as a spreadsheet file */
@@ -14224,6 +14261,7 @@ module.exports = { fold: fold, AGG: AGG, KEYS: KEYS };
 
 });
 __def("core/production.js", function (module, exports, require) {
+/* @assemble @press @report — batches: what is in them and what is ready (src/production/01-batches.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -14378,6 +14416,7 @@ function recordDayOpen(counterId, opts){ opts=opts||{}; counterId=Number(counter
   logEvent('Day total recorded — bags left OPEN', counterLabel(counterId)+' · '+today+' · '+cnt.orders+' orders · '+cnt.total+' pieces (WT'+cnt.WT+' WP'+cnt.WP+' DP'+cnt.DP+' DT'+cnt.DT+') · by '+(opts.auto?'Auto (end of day)':(empName()||'—')));
   if(!opts.auto){ try{ closeModal(); }catch(e){} toast('📋 Recorded '+cnt.total+' pieces for today — bags left OPEN'); go(state.screen||'home', state.params||{}); }
   return cnt; }
+/* @press @report @assemble — the end of a production day, and batches renamed or merged (src/production/02-closing.js) */
 /* @assemble @clock */
 function closedAtDrawerToday(cid,today){ return (DB.batches||[]).some(function(b){ var c=(b.counter!=null)?Number(b.counter):STORES.counterOf(b.storeId); return c===Number(cid) && !b.auto && !b.rush && b.status!=='merged' && b.closedAt && isoLocal(new Date(b.closedAt))===today; }); }
 /* @assemble @clock — the nightly close */
@@ -14520,6 +14559,7 @@ function expectedProductionHtml(){ try{
   h+='<div style="margin-top:8px;padding-top:8px;border-top:2px solid #9ccc9c;font-size:15px"><b>Combined</b> — Wet shirts <b>'+T.WT+'</b> · Wet pants <b>'+T.WP+'</b> · Dry pants <b>'+T.DP+'</b> · Dry other <b>'+T.DT+'</b></div>';
   h+='</div>';
   return h; }catch(e){ try{ errNote('expectedProductionHtml: '+(e&&e.message||e)); }catch(_e){} return ''; } }
+/* @press @screen @employee — the production screen, and its link to the records (src/production/03-screen.js) */
 /* @render @clock — the shop's close time as staff read it */
 function closeTimeLabel(){ var t=String((S().autoClose||{}).time||'21:00'); var m=/^(\d{1,2}):(\d{2})$/.exec(t); if(!m) return t; var h=Number(m[1]), ap=h>=12?'PM':'AM'; h=h%12||12; return h+':'+m[2]+' '+ap; }
 /* @render @press — the day's bags on Admin → Production */
@@ -15643,6 +15683,7 @@ module.exports = { kit: kit, kitFor: kitFor, toV1: toV1, fromV1: fromV1, alterat
 
 });
 __def("core/detailedit.js", function (module, exports, require) {
+/* @detail @settings @assemble — detailing: the lists to choose from, and a ticket's draft (src/detailedit/01-draft.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -15823,6 +15864,7 @@ function stampPieces(lines, saved, who, now) {
   return out;
 }
 const prefsM = require('./prefs'), garmentsM = require('../aggregates/garments');
+/* @detail @price @order — detailing: prices typed by hand and changed later (src/detailedit/02-prices.js) */
 /* @detail @price @garment — a ticket whose price is SET */
 function priceSet(o) { return !!o && !o.voided && (o.status === 'ready' || o.status === 'pickedup'); }
 const CARD_KEYS = ['desc', 'brand', 'color', 'pattern', 'priceId'];
@@ -15991,6 +16033,7 @@ function priceCents(s) {
 }
 /* @detail @price @input — what the price box tells the person when what they typed keeps no price */
 function priceWhy(s) { const t = String(s == null ? '' : s).trim(); return priceCents(t) || ['', '$', '0', '0.', '.'].indexOf(t) >= 0 ? '' : 'Type a price from $0.01 to $1,000'; }
+/* @detail @price @garment — detailing: damage, and redo at no charge (src/detailedit/03-damage.js) */
 /* @detail @price @render — the price box on a describe-&-price piece */
 function askPriceBox(l, it, set) {
   if (!it || !it.askPrice) return '';
@@ -19156,6 +19199,7 @@ module.exports = { kit: kit, kitFor: kitFor, longShiftLine: longShiftLine, signO
 
 });
 __def("core/asmextras.js", function (module, exports, require) {
+/* @assemble @order @rack — assembly: happy bags, tags seen before, a missed scan (src/asmextras/01-scan-help.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -19357,6 +19401,7 @@ function asmSpeak(text){ try{
   var v=S().asmVoice; if(v==='off'||v===false) return;
   if(!window.speechSynthesis) return;
   var ss=window.speechSynthesis;
+/* @assemble @bag @rack — assembly: bays, dates, the rack session, and its link to the records (src/asmextras/02-bays.js) */
   function say(){
     try{ ss.resume(); }catch(e){}
     var u=new SpeechSynthesisUtterance(text);
@@ -20185,6 +20230,7 @@ module.exports = { kit: kit, kitFor: kitFor, v1NotesCust: v1NotesCust, v1NotesOr
 
 });
 __def("core/pickup.js", function (module, exports, require) {
+/* @order @money @customer — an order's totals, and the small helpers (src/pickup/01-totals.js) */
 'use strict';
 function kit(env) {
   var DB = env.DB, S = env.S, state = env.state || { params: {} }, window = env.window || { __disc: {} }, document = env.document || { getElementById: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, removeEventListener: function () {} }, isOwner = env.isOwner || function () { return false; }, can = env.can || function () { return false; }, curRole = env.curRole || function () { return ''; }, toast = env.toast || function () {}, denyMsg = env.denyMsg || function () {}, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, go = env.go || function () {}, render = env.render || function () {}, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, empName = env.empName || function () { return ''; }, hlcNow = env.hlcNow || function () { return Date.now(); }, uid = env.uid || function () { return Math.random().toString(36).slice(2, 9); }, askText = env.askText || function () {}, val = env.val || function () { return ''; }, cust = env.cust, order = env.order, billCust = env.billCust, custOnAccount = env.custOnAccount, billsMonthly = env.billsMonthly, acctOnHold = env.acctOnHold, acctOldestUnpaidDays = env.acctOldestUnpaidDays, arOpenOrders = env.arOpenOrders, arDaysOverdue = env.arDaysOverdue, owedLists = env.owedLists, collectionOwedNow = env.collectionOwedNow, creditToDebts = env.creditToDebts || function () { return 0; }, requireDrawer = env.requireDrawer || function () { return false; }, recordAccountPayment = env.recordAccountPayment, payRow = env.payRow || function () {}, arStamp = function () {}, homeStore = env.homeStore || function () { return 1; }, genOrderNumber = env.genOrderNumber, printBagInvoice = env.printBagInvoice || function () {}, payActive = env.payActive || function () { return { vault: false }; }, paySurcharge = env.paySurcharge || function () { return 0; },   cardWarnHtml = env.cardWarnHtml || function () { return ''; }, chargeGuard = env.chargeGuard || function () { return false; }, chargeSavedCard = env.chargeSavedCard || function () { return Promise.resolve(null); }, payInquire = env.payInquire || function () { return Promise.resolve({ ok: false }); }, payVoidTxn = env.payVoidTxn || function () { return Promise.resolve(null); }, payRefund = env.payRefund || function () { return Promise.resolve(null); }, empByPin = env.empByPin || function () { return null; }, backBar = env.backBar || function (t) { return '<h2>' + t + '</h2>'; }, screenLabel = env.screenLabel || function (s) { return s; }, idemKey = env.idemKey || function () { return ''; }, printText = env.printText || function () {}, receiptText = env.receiptText || function () { return ''; }, customerCard = env.customerCard || function () {}, SYNC = env.SYNC, hubKey = env.hubKey || function () { return ''; }, orderHistoryLoad = env.orderHistoryLoad || function () {}, readyHold = env.readyHold || function () { return false; }, readyTextSend = env.readyTextSend || function () {}, rackManual = env.rackManual || function () {}, custMatches = env.custMatches || function () { return false; },   cardIntent = env.cardIntent || function () { return Promise.resolve({ ok: false, error: 'this screen cannot ask the hub' }); },   heldBilled = env.heldBilled || function () { return 0; },   collectionHeldCap = env.collectionHeldCap || function () { return 0; },   collectionOwedAll = env.collectionOwedAll || function (rs) { var o = {}; (rs || []).forEach(function (r) { o[r.id] = r.reason === 'card-unconfirmed' ? 0 : collectionOwedNow(r); }); return o; },   cpPaymentsOf = env.cpPaymentsOf || function () { return []; },   heldAlarm = env.heldAlarm || function () {},   settler1056 = env.settler1056 || function () { return isOwner(); }, pnpOwedRows = env.pnpOwedRows || function () { return []; }, custExtraMap = env.custExtraMap || function () { return {}; };
@@ -20360,6 +20406,7 @@ function custOrderHistoryHtml(cid, orders){
     if(orders.length>_ocap) h+='<div style="cursor:pointer;user-select:none;padding:6px 2px;font-weight:600;font-size:13px" onclick="custOrdShowAll(\''+cid+'\')">'+
       (_oall?'▾ show only the latest '+_ocap:'▸ show all '+orders.length+' orders')+'</div>'; } return h;
 }
+/* @order @money @rack — an order's history, its store, prepaying, and marking it ready (src/pickup/02-order-history.js) */
 /* @order @money — what has actually been PAID on this order */
 function orderPaidTotal(o){ var _v=payVoidedIds(); return (DB.payments||[]).filter(function(p){ return p.orderId===o.id && p.amount>0 && p.method!=='Card fee' && /card|cash|check/i.test(p.method) && !_v[p.id]; }).reduce(function(s,p){ return s+p.amount; },0); }
 /* @money @refund — the payments that were VOIDED */
@@ -20521,6 +20568,7 @@ function pickupGroups(q, statuses, screen){
 function pickupGroupBits(g){
       var bits=[]; if(g.ready) bits.push('<b style="color:#1e8449">'+g.ready+' ready</b>'); if(g.paid) bits.push('<b style="color:#1e8449">✓ '+(g.paid===g.ready?'paid':g.paid+' paid')+'</b>');     if(g.proc) bits.push('<span class="muted">'+g.proc+' in process</span>'); if(g.pnp && !(g.c && custOnAccount(g.c))) bits.push('<b style="color:#c0392b">🛍 owes '+money(g.owed)+'</b>'); return bits.join(' · ');
 }
+/* @pickup @money @receipt — the pickup screen: what is ready, held, monthly (src/pickup/03-panel.js) */
 /* @pickup — what this customer can collect right now */
 function pickupReady(cid){ return DB.orders.filter(o=>o.customerId===cid && ['Ready','Racked'].includes(o.status) && !o.laterPickup); }
 /* @pickup @money — the ready orders the counter is actually selling this visit */
@@ -20676,6 +20724,7 @@ function payAllFor(cid){
     return !!(o && o.customerId===cid);
   }).slice().sort(function(a,b){ return ((b.date||b.ts||0)-(a.date||a.ts||0)); });
 }
+/* @money @collections @refund — credit, reversing a payment, and closing what was owed (src/pickup/04-credit-and-reversal.js) */
 /* @money @refund — how much of a payment has been reversed, from the ledger */
 function payReversedAmt(pid){
   return Math.round((DB.ledger||[]).filter(function(l){ return l && l.reversalOf===pid; })
@@ -20908,6 +20957,7 @@ function collectionSettle(rec,c,o,how,payLabel,res,card){
   collectionClose(rec,'collected',(how==='Waive'?'Waived':payLabel));
   logEvent('Collection settled', (rec.orderNumber||'')+' · '+money(amt)+' · '+(how==='Waive'?'WRITTEN OFF':payLabel)+' · by '+(empName()||'—'));
   saveDB(); closeModal(); toast(how==='Waive'?'✓ Written off':'✓ Collected '+money(amt)+' · '+payLabel); if(state.screen==='messages') go('messages'); }
+/* @money @card @pickup — a card that gave no answer, pay-later customers, and the receipt (src/pickup/05-hold-and-receipt.js) */
 /* @money @collections @card */
 function collectionHeldBooked(rec,o,res,amt){ var cpo=String((res&&res.orderid)||''), had=cpo?cpPaymentsOf(cpo):[];
   var onOrder=function(p){ return !!o && (p.orderId===o.id || (p.rows||[]).some(function(w){ return w.orderId===o.id; })); }, bare=function(p){ return !p.orderId && !(p.rows||[]).some(function(w){ return !!w.orderId; }) && !p.voided && !p.refunded; };
@@ -21047,6 +21097,7 @@ function kitFor(v, ctx) {
   DB.orders.forEach(function (x) { const em = v.money && v.money.earmarks && v.money.earmarks[x.id]; if (em && em.cents > 0 && em.drawn >= em.cents) x.creditConsumed = true; });
   (DB.collections || []).forEach(function (r) { const c = arK.custById[r.customerId]; if (c && r.customerName == null) r.customerName = ((c.first || '') + ' ' + (c.last || '')).trim() || c.business || ''; if (c && r.phone == null) r.phone = c.phone || ''; });
   (DB.payments || []).forEach(function (p) { const m = payById[p.id]; if (!m) { if (p.amount > 0) p.ref = ''; return; } if (m.method === 'card' && m.cp && m.cp.retref) p.ref = m.cp.retref; });
+/* @card @refund @money — connects pickup to the records, and refunds (src/pickup/06-kit.js) */
   /* @card */
   if (c0.cards) (DB.customers || []).forEach(function (c) { c.cards = (c0.cards.byCust[c.id] || []).map(cardsM.v1Card); });
   const okAt1049 = c0.cardOkAt || cofM.cardOkAtOf(v.money, c0.cards || v.cards, v.customers);
@@ -21233,6 +21284,7 @@ module.exports = { kit: kit, kitFor: kitFor, pickupReadyIds: pickupReadyIds, pic
 
 });
 __def("core/keys.js", function (module, exports, require) {
+/* @permission @screen @customer — staying signed in, the PIN pad, and the tiles of Home (src/keys/01-session.js) */
 'use strict';
 /* @render @port */
 function jsArg(s){ s=String(s==null?'':s); return /^[\w .,:|@#\/+-]*$/.test(s)?"'"+s+"'":JSON.stringify(s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -21496,6 +21548,7 @@ document.addEventListener('keydown',function(e){ if(e.key!=='Escape') return; e.
 document.addEventListener('keydown',function(e){ if(e.key!=='F9') return; e.preventDefault(); try{ f9Reprint(); }catch(err){} });
 document.addEventListener('keydown',function(e){ if(e.key!=='F2') return; e.preventDefault(); try{ f2Search(); }catch(err){} });
 }
+/* @screen @startup @quick — back, tabs and fields by key, and signing out (src/keys/02-moves.js) */
 /* @keyboard @screen — counter hardening */
 function hardenUI(){
 (function hardenUI(){ try{
@@ -22122,6 +22175,7 @@ module.exports = { fold: fold, attach: attach, face: face, v1Card: v1Card, handl
 
 });
 __def("core/cardonfile.js", function (module, exports, require) {
+/* @money @card @ar — charging a saved card, and the guard against charging twice (src/cardonfile/01-charge.js) */
 'use strict';
 function kit(env) {
   var Date = env.Date || globalThis.Date, DB = env.DB,S = env.S || function () { return {}; }, state = env.state || { params: {}, screen: '' }, window = env.window || {}, document = env.document || { getElementById: function () { return null; }, querySelector: function () { return null; }, addEventListener: function () {}, removeEventListener: function () {} }, cust = env.cust, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, confirm = env.confirm || function () { return false; }, logEvent = env.logEvent || function () {}, saveDB = env.saveDB || function () {}, empName = env.empName || function () { return ''; }, homeStore = env.homeStore || function () { return 1; }, uid = env.uid || function () { return Math.random().toString(36).slice(2, 11); }, hlcNow = env.hlcNow || function () { return Date.now(); }, val = env.val || function () { return ''; }, askText = env.askText || function () {}, go = env.go || function () {}, can = env.can || function () { return false; }, denyMsg = env.denyMsg || function () {}, customerCard = env.customerCard || function () {}, payActive = env.payActive || function () { return { vault: false }; }, payProviderId = env.payProviderId || function () { return 'manual'; }, payProviderLabel = env.payProviderLabel || function () { return 'Manual terminal'; }, paySurcharge = env.paySurcharge || function () { return 0; }, payChargeToken = env.payChargeToken || function () { return Promise.resolve({ status: 'error', message: 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); }, payVerify = env.payVerify || function () { return Promise.resolve({ status: 'error', message: 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); }, payStoredCheck = env.payStoredCheck || function () { return Promise.resolve({ status: 'error', message: 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); }, paySaveCard = env.paySaveCard || function () { return Promise.resolve({ status: 'error', message: 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); }, _payHub = env._payHub || function () { return Promise.resolve({ status: 'error', message: 'Card payments are switched off on the hub — nothing was charged. Ask the owner to turn them back on.' }); }, payCfg = env.payCfg || function () { return { cardpointe: {} }; }, SYNC = env.SYNC || { apiBase: '' }, hubKey = env.hubKey || function () { return ''; }, fetch = env.fetch || function () { return Promise.reject(new Error('no hub')); }, smsToNum = env.smsToNum || function () { return ''; }, smsGreetName = env.smsGreetName || function (c) { return (c && c.first) || ''; }, billCust = env.billCust || function (c) { return c; }, custOwedNow = env.custOwedNow || function () { return 0; }, openCollections = env.openCollections || function () { return []; }, creditToDebts = env.creditToDebts || function () { return 0; }, creditToOrders = env.creditToOrders || function () { return 0; }, pickupSelected = env.pickupSelected || function () { return []; }, pickupDue = env.pickupDue || function () { return 0; }, pickupArCents = env.pickupArCents || function () { return undefined; }, payStore = env.payStore || function () { return 1; }, payCardResult = env.payCardResult || function () {}, recordAccountPayment = env.recordAccountPayment || function () { return null; }, payRow = env.payRow || function () {}, arCollectSel = env.arCollectSel || function () { return { total: 0, sel: [] }; }, arCollectRecord = env.arCollectRecord || function () {}, errNote = env.errNote || function () {}, billsMonthly = env.billsMonthly || function () { return false; }, autoAllowed = env.autoAllowed || function () { return false; },
@@ -22285,6 +22339,7 @@ function cardHeldWords(res){ if(res&&res.alreadyBooked) return 'This card charge
 /* @money @card @render */
 function payHeldModal(res){ logEvent((res&&(res.alreadyBooked||res.bookingNow))?'Card not charged again':'Card not charged', cardHeldWords(res));
   modal('<div style="text-align:center"><div style="font-size:44px">↩️</div><h2 style="margin:4px 0;color:#1f5fa8">'+((res&&res.alreadyBooked)?'Already on the books — nothing charged again':(res&&res.bookingNow)?'Being booked by the office — nothing charged again':'Not charged — nothing was sent')+'</h2><p style="font-size:15px;max-width:440px;margin:6px auto">'+esc(cardHeldWords(res))+'</p><div class="row mid" style="margin-top:10px;gap:10px"><button class="back" onclick="closeModal()">Close</button></div></div>'); }
+/* @card @money @customer — a declined card, its warnings, and adding a card (src/cardonfile/02-decline.js) */
 /* @money @card — the decline screen */
 function payDeclineModal(res, title, retryHtml){ if(res && res.cardHeld){ payHeldModal(res); return; } if(cardUnclear(res)){ payUnclearModal(Object.assign({},res||{},{status:'unknown'}),{}); return; } if(res&&res.safeRetry){ payUnclearModal(res,{declineRetryHtml:retryHtml}); return; }
   var _ours=!!(res&&res.requestRejected);
@@ -22461,6 +22516,7 @@ function addCardOnFileIframe(cid){ var c=cust(cid); if(!c) return;
   modal('<h2>💾 Save a card on file</h2><p class="help">Typed into Fiserv\'s secure box — only a token is stored, never the card number.</p>'+cpCardFields(c)+
     '<div class="row end"><button class="back" onclick="cpIframeClose();customerCard(\''+cid+'\')">Cancel</button><button class="btn green" id="cpgo" disabled onclick="addCardOnFileIframeRun(\''+cid+'\')">💾 Save card</button></div>');
   cpIframeListen(); }
+/* @money @card @sms — checking a new card, charging it, removing it (src/cardonfile/03-add-and-charge.js) */
 /* @money @card — saves the card typed into the secure box */
 function addCardOnFileIframeRun(cid){ var c=cust(cid); if(!c) return; var tok=window.__cpTok; if(!tok){ toast('Enter the card first'); return; } var exp=window.__cpExp||''; var cvv=window.__cpCvv||'';
   var _nm=(val('cpname')||'').trim(); var _zp=(val('cpzip')||'').trim();
@@ -22605,6 +22661,7 @@ function cardLinkSend(cid){ var c=cust(cid); if(!c) return;
       else if(j.email) notes.push('⚠ Email problem: '+esc(String(j.email)));
       modal('<div style="text-align:center"><div style="font-size:44px">🔗</div><h2 style="margin:4px 0">Link sent</h2><p class="muted" style="max-width:390px;margin:0 auto">'+notes.join('<br>')+'<br><br>'+esc(custName(c))+'\'s card will appear here automatically once they finish.</p></div><div class="row mid"><button class="btn" onclick="customerCard(\''+cid+'\')">Done</button></div>'); })
     .catch(function(){ toast('⚠ Hub unreachable — link not sent'); customerCard(cid); }); }
+/* @money @collections @sms — payment links, and the monthly automatic charge (src/cardonfile/04-links.js) */
 /* @money @collections — what a pay link charges now */
 function payLinkAmount(c, sel){ if(!c) return {owed:0, fee:0, total:0, ids:[], other:false, picked:false};
   try{ if(creditToDebts(c)>0) saveDB(); }catch(e){}
@@ -22745,6 +22802,7 @@ function monthlyAutoChargeRun(){
 const SHOP = require('./shop');
 const arM = require('./ar'), cardsM = require('../aggregates/cards'), routeDoorM = require('./routedoor');
 const moneyM = require('../aggregates/money');
+/* @card @money @collections — connects saved cards to the records (src/cardonfile/05-kit.js) */
 /* @card */
 function payActiveFor(on) { return on ? { id: 'cardpointe', label: 'CardPointe / Fiserv', present: true, vault: true, link: true, verify: true } : { id: 'manual', label: 'Manual terminal', present: false, vault: false, link: false }; }
 /* @card @money */
@@ -24225,6 +24283,7 @@ module.exports = { altOrderCode: altOrderCode, altPieceTickets: altPieceTickets,
 
 });
 __def("core/vanscan.js", function (module, exports, require) {
+/* @rack @route @storage — the driver's camera reads tags in the van (src/vanscan/01-camera.js) */
 'use strict';
 function kit(env) {
   var window = env.window || {}, document = env.document || { getElementById: function () { return null; }, createElement: function () { return {}; } }, navigator = env.navigator || {}, localStorage = env.localStorage || { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} }, setTimeout = env.setTimeout || function () { return 0; }, clearTimeout = env.clearTimeout || function () {}, setInterval = env.setInterval || function () { return 0; }, clearInterval = env.clearInterval || function () {}, modal = env.modal || function () {}, closeModal = env.closeModal || function () {}, toast = env.toast || function () {}, DB = env.DB || { orders: [] }, cust = env.cust || function () { return null; }, custListLabel = env.custListLabel || function (c) { return ((c && c.last) || '') + ', ' + ((c && c.first) || ''); }, findByScan = env.findByScan || function () { return null; }, truckVan = env.truckVan || function () { return 'Van 1'; }, setRackLoc = env.setRackLoc || function (o, loc) { o.rackLoc = loc; }, saveDB = env.saveDB || function () {}, logEvent = env.logEvent || function () {}, hlcNow = function () { return 0; }, routeAltDo = env.routeAltDo || function () {}, routeRackDo = env.routeRackDo || routeRackDo, routeAltStopDo = env.routeAltStopDo || function () {}, altStopDone = env.altStopDone || function () {}, hold = env.hold || function () { return ''; };
@@ -24367,6 +24426,7 @@ function rkRefreshList(){ var l=document.getElementById('rklist'); if(l) l.inner
 function rkKey(){ return window.__rkAlt?'dcpos_rkalt':'dcpos_rk'; }
 /* @rack @scan @route */
 function rkAltLoadState(){ try{ var s=JSON.parse(localStorage.getItem('dcpos_rkalt')||'null'); if(s&&s.open&&s.alt&&s.alt.cid&&(Date.now()-(s.at||0)<3*3600000)) return s; }catch(e){} return null; }
+/* @rack @route @fact — the camera for alterations, its buttons, and its link to the records (src/vanscan/02-alterations.js) */
 /* @render @scan @route */
 function rkAltModalHtml(){
   return '<div id="rkalttop">'+rkAltTopHtml()+'</div>'+

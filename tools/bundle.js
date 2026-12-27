@@ -75,7 +75,8 @@ function build() {
 }
 module.exports = { build: build, FILES: FILES };
 if (require.main === module) {
-  const out = path.join(ROOT, 'station', 'v2.bundle.js');
+  const out = path.join(ROOT, 'station', 'v2.bundle.js'), parts = require('./parts');
+  if (process.argv.indexOf('--gate') < 0) try { const w = parts.build(); if (w.length) console.log('joined ' + w.join(', ')); } catch (e) { console.error('❌ ' + e.message); process.exit(1); }
   const code = build();
   if (process.argv.indexOf('--gate') >= 0) {
     const disk = fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\r\n').join('\n') : '';

@@ -1,3 +1,4 @@
+/* @route @order @money — who is on the route, which day, and the printed list (src/route/01-lists.js) */
 'use strict';
 /* @route @stop @port */
 function kit(env) {
@@ -218,6 +219,7 @@ function routeStopRows(rt){
   });
   return h;
 }
+/* @route @customer @money — the order of the stops, adding, skipping and removing (src/route/02-stops.js) */
 /* @route @stop — an address read as the route app's rdSameStop reads it */
 function stopAddrKey(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(); }
 /* @route @stop — the house number in an address */

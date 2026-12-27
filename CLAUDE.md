@@ -9,31 +9,44 @@ This runs a shop that takes real money. Setting up a new shop: follow [SETUP.md]
 3. **Never change a live shop's records by hand** or with a script against its database. Use the app's own screens.
 4. **Refunds, voids and write-offs are the owner's**, with their PIN. Never charge or refund from a guess.
 5. **Never print, store or repeat** a PIN, a key, a card number or a customer's details.
-6. After any change: `node tools/bundle.js`, then `node tools/check.js`. Put it live after closing, with `setup/server.sh`. Look at the shop the next morning.
+6. After any change: `node tools/bundle.js` (it joins the pieces and builds the tablets' file), then `node tools/check.js`. Put it live after closing, with `setup/server.sh`. Look at the shop the next morning.
 7. Everything a person typed goes through `esc()` before it reaches a page.
 
-## Where things are
+## Working without reading everything
 
-| Folder | What |
+This is a big program kept in small files, so that a small Claude plan can work on it too.
+
+1. **Find the place:** `node tools/find.js refund card` prints every function about both, with its file and line. Or use the table below.
+2. **Open that one file.** Pieces in `src/` are under 25 KB, other files under 45 KB. To read less, read around the line.
+3. **Never open whole:** `station/v2.bundle.js`, and the 23 files joined from `src/` (`station/app.js`, `hub/server.js`, `core/ar.js` and the others
+   listed in `tools/parts.js`). Change their pieces. A change made in a joined file is not lost: `node tools/parts.js --take`.
+4. **One change in one conversation.** Commit it, then start a new one: an old conversation is read again with every message.
+
+| To change | Start in |
 |---|---|
-| `core/shop.js` | The shop's own details. The one file every shop changes |
-| `core/abilities.js` | What each role may do |
-| `aggregates/` | The facts and what they add up to: orders, money, customers, price book, staff |
-| `core/` | The rules and screens' parts: pricing, tickets, pickup, route, reports. Runs on the tablet and on the hub |
-| `station/app.js` | The screens. `station/v2.bundle.js` is built from the rest: never edit it |
-| `hub/` | The server: takes facts, serves tablets, texts, e-mail, cards, backups, timed work |
-| `sync/`, `store/` | How a tablet and the hub trade facts, and how a tablet keeps them |
+| The shop's own name, stores, addresses | `core/shop.js`, the one file every shop changes |
+| What each role may do | `core/abilities.js`; the hub's own look: `src/authority/` |
+| Taking bags in, the quick drop | `src/app/17-quick-drop.js`, `core/intake.js`, `core/quick.js` |
+| Detailing, prices on a ticket | `src/app/22` to `29`, `src/detailedit/`, `core/pricing.js` |
+| Assembly, racking | `src/app/30` to `33`, `src/asmextras/`, `core/assembly.js`, `core/rack.js` |
+| Pickup and payment | `src/app/13` to `16`, `src/pickup/` |
+| Cards | `src/cardpointe/`, `src/cardonfile/`, `src/server/04-card-watch.js`, `src/server/05-card-doors.js` |
+| House accounts and statements | `src/ar/`, `src/app/11-money-owed.js` |
+| The route and the driver | `src/app/34`, `35`, `src/routedoor/`, `src/route/`, `src/vanscan/` |
+| Tickets, tags, receipts | `core/print.js`, `src/app/36-printing.js` |
+| Customers | `src/custform/`, `src/app/12-customers.js`, `aggregates/customers.js` |
+| Texts and e-mail | `hub/smsgate.js`, `core/texts.js`, `src/server/02` and `03`, `src/services/02-reminders.js` |
+| The office screens | `src/app/37` to `46` |
+| Payroll and the time clock | `src/payroll/`, `src/app/06-time-clock.js`, `aggregates/timeclock.js` |
+| What the hub answers | `src/server/08-routes-1.js`, `09-routes-2.js` |
+| The books: what a payment does | `src/money/`, `src/orders/` |
+| How tablets and hub trade facts | `sync/`, `store/`, `src/station/`, `src/hub/` |
 
-No packages are used. Node 22 or newer has everything it needs.
+`core/` holds rules and parts of screens, and runs on the tablet and on the hub. `aggregates/` holds the facts and what they add up to. `hub/` is the
+server. No packages are used. Node 22 or newer has everything it needs.
 
-## Finding code
-
-Every function has a label, `/* @tags — what it does */`. Search them instead of reading files:
-
-```
-grep -rn "@refund" core hub station/app.js
-grep -rn "@ar" core hub
-```
+A new function gets a label right above it, `/* @tags — what it does */`. A new piece goes right after `12-…` as `12a-new-name.js`, with a first line
+like the others'.
 
 The tags are always the same words:
 
