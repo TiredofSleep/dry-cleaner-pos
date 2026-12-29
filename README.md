@@ -4,7 +4,7 @@ A free point-of-sale system for dry cleaners and laundries. You own the code, yo
 
 It is the general version of a system that runs a real two-store cleaner every day.
 
-**You will want an AI coding helper (like Claude Code) or someone who can code.** There is no company behind this and no support line. The setup steps are written so a Claude can follow them with you: open this folder in Claude Code and say *"read SETUP.md and set up my shop"*.
+**You will want an AI coding helper (like Claude Code) or someone who can code.** There is no company behind this and no support line. (For connecting a card reader, [write to us](https://custompos.org/contact.html) and we will guide you.) The setup steps are written so a Claude can follow them with you: open this folder in Claude Code and say *"read SETUP.md and set up my shop"*.
 
 ## What it does
 

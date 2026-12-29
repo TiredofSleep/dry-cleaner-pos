@@ -146,6 +146,8 @@ cd /root/dry-cleaner-pos
 
 Then a sale of one dollar on the owner's own card, its refund, and both found on the card company's web site.
 
+**Who to call.** Declined cards, deposits, disputed charges or a broken reader: the card company's own support (a ticket inside CardPointe, or the line on [cardconnect.com](https://cardconnect.com/)). It can see the shop's account. Help with connecting the reader to this system: [custompos.org/contact.html](https://custompos.org/contact.html).
+
 **If a reader breaks,** `setup/card-reader.js --own-machine` puts the shop back on a card machine of its own in about a minute. Sales the reader took can still be refunded. A new reader: ask the card company to put it on the account, then run the helper again; Enter keeps every other answer.
 
 ## Changing the code later
