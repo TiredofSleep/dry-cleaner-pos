@@ -131,7 +131,7 @@ Turn texts on only after the ready-text words read right on a test phone.
 
 The shop needs a CardPointe merchant account and a CardPointe reader for each counter. Another company's reader cannot be connected; keep running it by hand and typing the approval code.
 
-**Ask the card company for,** in the shop's own name: the site name, the merchant ID, the API user name and password, the reader's web address and its key, all for the *live* side. Ask whether they want to test or approve the set-up first. The reader must be on the same merchant ID as the account. The serial number is on the reader's back.
+**Ask the card company for,** in the shop's own name: the site name, the merchant ID, the API user name and password, the reader's web address and its key, all for the *live* side. Ask whether they must test and approve the set-up first: until they do, the live side refuses every login, and it looks just like a wrong password. ([How the first shop got through it, page by page](https://github.com/TiredofSleep/Custom-POS/blob/main/docs/CARDPOINTE-ONBOARDING.md).) The reader must be on the same merchant ID as the account. The serial number is on the reader's back.
 
 **The owner does this alone,** in their own window on the server (the server company's web page has a Console button). It asks for each thing, has the card company check it, charges nothing, and then turns it on:
 

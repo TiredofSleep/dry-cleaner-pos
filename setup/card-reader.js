@@ -34,7 +34,7 @@ function odd(who, r) { const m = String((r.json && (r.json.errorMessage || r.jso
 /* @card — is the card account's login right, and is the account on. It reads the account's own settings and moves nothing */
 async function checkAccount(a, o) {
   const r = await call(o, 'GET', a.site + '.cardconnect.com', '/cardconnect/rest/inquireMerchant/' + encodeURIComponent(a.mid), { authorization: 'Basic ' + Buffer.from(a.user + ':' + a.pass).toString('base64') });
-  if (r.status === 401) return { why: 'The card company refused the user name or the password (or they belong to another site).' };
+  if (r.status === 401) return { why: 'The card company refused the user name or the password. It says the same while an account is not approved yet for live cards: if you typed them right, ask the card company whether this login is approved for production, and do not make a new password.' };
   if (r.status !== 200 || !r.json) return { why: odd('The card company', r) };
   if (String(r.json.merchid || '') !== a.mid) return { why: 'The login is right, but it does not know that merchant ID.' };
   if (!/^(true|y|yes)$/i.test(String(r.json.enabled))) return { why: 'The login is right, but the card company does not say this account is turned on. Call them.' };
@@ -114,9 +114,10 @@ async function collect(shop, had, o) {
   for (const s of counters) {
     const end = s === first ? '' : '_' + s.id, at = counters.length > 1 ? ' at ' + s.name : ''; let a, t; clear(s.id);
     if (s !== first && !await yes('\nHas ' + s.name + ' a reader of its own?')) throw new Error('Every counter needs its own reader before this is turned on: without one, a sale at ' + s.name + ' would ring on the reader at ' + first.name + '.');
-    const shared = s !== first && await yes('Is it on the same card account as ' + first.name + '\'s?'), f = by[first.id];
+    const shared = s !== first && await yes('Does it use the same merchant ID as ' + first.name + '? Most shops have one for each store'), f = by[first.id];
+    const from = function (x, own) { const y = Object.assign({}, x); delete y.mid; delete y.hsn; Object.keys(own).forEach(function (k) { if (own[k]) y[k] = own[k]; }); return y; };   /* the login and the key are often one for every store: Enter takes the first counter's */
     if (shared) { a = f.a; t = await until('The reader' + at, ['hsn'], old(READER, end), look, { host: f.t.host, mid: a.mid, authkey: f.t.authkey }); }
-    else { a = await until('The card account' + at, Object.keys(ACCOUNT), old(ACCOUNT, end), function (x) { return checkAccount(x, o); }); t = await until('The reader' + at, Object.keys(READER), old(READER, end), look, { mid: a.mid }); }
+    else { a = await until('The card account' + at, Object.keys(ACCOUNT), from(f ? f.a : {}, old(ACCOUNT, end)), function (x) { return checkAccount(x, o); }); t = await until('The reader' + at, Object.keys(READER), from(f ? f.t : {}, old(READER, end)), look, { mid: a.mid }); }
     seen[t.hsn.toUpperCase()] = s.name; by[s.id] = { a: a, t: t, shared: shared }; keep(end, by[s.id]);
   }
   if (route) { clear(route.id); if (route.routeOf !== first.id) keep('_' + route.id, by[route.routeOf]); }
