@@ -18,6 +18,7 @@ grep -q "HUB_URL: 'https://$NAME'" "$HERE/core/shop.js" || stop "core/shop.js mu
 
 # the shop's folder is root's, whatever rules the server's own folders hand down
 mkdir -p "$D"; chown root:root "$D"; if command -v setfacl >/dev/null; then setfacl -b -k "$D"; fi; chmod 755 "$D"
+exec 9>"$D/.deploy"; flock -n 9 || stop "another set-up is still running on this server. Wait two minutes, then try again"
 if [ ! -x "$D/node/bin/node" ] || [ "$("$D/node/bin/node" -v)" != "v$NODE_V" ]; then
   say "getting Node $NODE_V from nodejs.org and checking it"
   case "$(uname -m)" in x86_64) A=x64;; aarch64) A=arm64;; *) stop "this kind of server ($(uname -m)) is not one Node is made for";; esac

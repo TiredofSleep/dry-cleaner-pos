@@ -3815,6 +3815,7 @@ const PAGES = [
     '⚠ Never run a card a second time because the first answer did not come. Look first.',
     'Admin → Devices → Card answers being checked: press [[🔎 Look it up]]. It asks the card company what happened and moves no money. Then press the answer it offers: that it charged, or that it did not.',
     'The reader does nothing: unplug it, count to ten, plug it in, wait two minutes. Then try one sale.',
+    'The reader is broken and customers are waiting: run cards on another card machine and have the server put back to "your own card machine" (SETUP.md, step 8). It takes about a minute, and what the reader took can still be refunded.',
     'A new reader in place of an old one: ask the card company to put it on your account first. Then tell the hub its serial number, from the label on its back: "Change a password the server uses" has a line for each counter\'s reader. Then try one sale.',
     'The bank sent a customer the same card with a new date: open the customer → 💳 Cards on file → [[✏️ Edit]] and type the new expiry. A card with a new number is a new card: [[➕ Add card]].',
     'Every card fails: call the card company\'s support line, on your statement from them. Take cash or a check, or let the customer pay when they come back.',

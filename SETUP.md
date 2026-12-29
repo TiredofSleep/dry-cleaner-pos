@@ -120,12 +120,31 @@ Each is off until its line in `/opt/dcpos/dcpos.env` says `on`. After a change: 
 | The page where customers look up their order (`/track.html`), and pickup requests and reviews from the shop's web site | `DCPOS_V2_PUBLIC_FORMS=on` | For the requests, a web site that sends them. With `PUBLIC_BOOKS: true` in `core/shop.js` this also shows the month's sales to anyone; it starts false |
 | E-mail | `DCPOS_V2_EMAIL=on`, `DCPOS_SMTP_HOST`, `DCPOS_SMTP_PORT`, `DCPOS_SMTP_USER`, `DCPOS_SMTP_PASS`, `DCPOS_SMTP_FROM`, `DCPOS_SMTP_BCC` (the owner's own address, for alarms) | A mailbox |
 | The hub's daily work (reminders, statements, month end) | `DCPOS_V2_AUTOMATION=on` | E-mail on |
-| A card reader the hub runs itself | `CARDS: 'reader'` in `core/shop.js`, `DCPOS_V2_CARDS=on`, `DCPOS_CARDPOINTE_SITE`, `_MID`, `_USER`, `_PASS`, **`DCPOS_CARDPOINTE_ENV=prod`**, and the reader's own **`DCPOS_CPTERM_HOST`** (its live address), `DCPOS_CPTERM_MID`, `_AUTHKEY`, `_HSN` | A CardPointe merchant account. Without the two in bold it talks to the card company's test side, where an approval moves no money; the hub says so when it starts |
+| A card reader the hub runs itself | the helper below writes them | A CardPointe merchant account, and a reader at every counter |
 | QuickBooks (the hub only reads it) | `DCPOS_QBO_CLIENT_ID`, `DCPOS_QBO_CLIENT_SECRET`, `DCPOS_QBO_REDIRECT` | An app of your own at Intuit's developer site |
 
 `ADDRESS_LOOKUP: true` in `core/shop.js` suggests street addresses as they are typed. It sends what is typed to OpenStreetMap's public server, so it starts false: read their usage policy first.
 
 Turn texts on only after the ready-text words read right on a test phone.
+
+### A card reader the hub runs itself
+
+The shop needs a CardPointe merchant account and a CardPointe reader for each counter. Another company's reader cannot be connected; keep running it by hand and typing the approval code.
+
+**Ask the card company for,** in the shop's own name: the site name, the merchant ID, the API user name and password, the reader's web address and its key, all for the *live* side. Ask whether they want to test or approve the set-up first. The reader must be on the same merchant ID as the account. The serial number is on the reader's back.
+
+**The owner does this alone,** in their own window on the server (the server company's web page has a Console button). It asks for each thing, has the card company check it, charges nothing, and then turns it on:
+
+```
+cd /root/dry-cleaner-pos
+/opt/dcpos/node/bin/node setup/card-reader.js
+```
+
+**For the helper, a person or a Claude:** never run it yourself, and never ask for, read, or keep a key, a password or a merchant statement. It will not take answers from a program. If a line is refused, it says in words what is wrong; that sentence is all you need to help. If going live fails, what the server said is in `/opt/dcpos/reader-setup.log`; it holds no keys.
+
+Then a sale of one dollar on the owner's own card, its refund, and both found on the card company's web site.
+
+**If a reader breaks,** `setup/card-reader.js --own-machine` puts the shop back on a card machine of its own in about a minute. Sales the reader took can still be refunded. A new reader: ask the card company to put it on the account, then run the helper again; Enter keeps every other answer.
 
 ## Changing the code later
 

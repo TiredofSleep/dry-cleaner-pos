@@ -31,6 +31,7 @@ This is a big program kept in small files, so that a small Claude plan can work 
 | Assembly, racking | `src/app/30` to `33`, `src/asmextras/`, `core/assembly.js`, `core/rack.js` |
 | Pickup and payment | `src/app/13` to `16`, `src/pickup/` |
 | Cards | `src/cardpointe/`, `src/cardonfile/`, `src/server/04-card-watch.js`, `src/server/05-card-doors.js` |
+| Turning on a card reader | `setup/card-reader.js` (the owner runs it, never you); its check: `node tools/reader-check.js` |
 | House accounts and statements | `src/ar/`, `src/app/11-money-owed.js` |
 | The route and the driver | `src/app/34`, `35`, `src/routedoor/`, `src/route/`, `src/vanscan/` |
 | Tickets, tags, receipts | `core/print.js`, `src/app/36-printing.js` |

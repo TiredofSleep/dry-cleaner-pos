@@ -18,7 +18,7 @@ It is the general version of a system that runs a real two-store cleaner every d
 
 ## What it does not do
 
-- **Cards:** it starts with *your own card machine*. You run the card on it, then type its approval code and the card's last four digits on the screen. It can run a reader by itself only with a CardPointe merchant account.
+- **Cards:** it starts with *your own card machine*. You run the card on it, then type its approval code and the card's last four digits on the screen. It can run a reader by itself only with a CardPointe merchant account; a helper asks the owner for the keys, checks them without charging anything, and turns it on. No shop but the first has tried that with a real reader yet.
 - **Texts, e-mail and QuickBooks** need your own accounts with those companies. They are off until you turn them on.
 - **Moving over:** customers and the price list come in from a file or a paste. Past tickets, photos, saved cards and what somebody owes do not.
 - **The delivery route runs on Wednesdays.** Another day means changing the code.

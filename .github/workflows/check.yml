@@ -18,6 +18,7 @@ jobs:
       - run: git diff --exit-code   # what was committed is what the pieces in src/ make
       - run: node tools/check.js
       - run: node tools/import-check.js
+      - run: node tools/reader-check.js
       - run: node tools/pieces-check.js
   server:
     runs-on: ubuntu-24.04
@@ -77,6 +78,10 @@ jobs:
           sudo sed -i 's/--max-old-space-size=[0-9]*/--max-old-space-size=400/' /etc/systemd/system/dcpos-hub.service; sudo systemctl daemon-reload; sudo systemctl restart dcpos-hub; up
           sudo journalctl -u dcpos-hub -n 40 --no-pager | grep "starting again with"; test "$(sudo journalctl -u dcpos-hub --since -2min --no-pager | grep -c 'starting again with')" = 1
           tr '\0' ' ' < "/proc/$(pid)/cmdline" | tee cmd.txt; test "$(sed 's/.*max-old-space-size=\([0-9]*\).*/\1/' cmd.txt)" -gt 1000
+      - name: the owner turns on a card reader, and goes back to a machine of the shop's own
+        run: |
+          sudo /opt/dcpos/node/bin/node tools/reader-check.js --server
+          sudo systemctl restart dcpos-hub; for i in $(seq 1 30); do curl -fsS -m 2 http://127.0.0.1:8790/v2/health/live && break; sleep 1; done; git diff --stat; git diff --exit-code -- setup src hub tools
       - name: a second run keeps the keys and the records
         run: |
           K="$(sudo sha256sum /opt/dcpos/dcpos.env)"; E="$(curl -fsS http://127.0.0.1:8790/v2/health/live | sha256sum)"
